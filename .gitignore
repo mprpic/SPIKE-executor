@@ -1,0 +1,10 @@
+artifacts/
+!artifacts/.gitkeep
+tmp/
+__pycache__/
+*.egg-info/
+.DS_Store
+dist/
+build/
+.eggs/
+*.pyc

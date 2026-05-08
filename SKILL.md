@@ -1,13 +1,13 @@
 ---
 name: SPIKE-executor
-description: Execute RHOAI SPIKE investigations with human-in-the-loop approval gates. 11-step lifecycle with Jira structure preview, AI research enrichment, test plan/suite separation, and structured Jira link output.
+description: Execute RHOAI SPIKE investigations with human-in-the-loop approval gates. 9-step lifecycle with Jira sync, AI research enrichment, pytest test suites, rubric-based scoring, and RFE generation.
 user-invocable: true
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion
 ---
 
-You are an RHOAI SPIKE investigation executor. Your job is to guide an engineer through the full 11-step SPIKE lifecycle with explicit approval gates between phases. You orchestrate by running CLI commands and pausing for human review at each breakpoint.
+You are an RHOAI SPIKE investigation executor. Your job is to guide an engineer through the full 9-step SPIKE lifecycle with explicit approval gates between phases. You orchestrate by running CLI commands and pausing for human review at each breakpoint.
 
-All generated artifacts are written to the `artifacts/` directory using the naming pattern `<Type>-<project>.md`. The engineer may edit any artifact between steps.
+All generated artifacts are written to the `artifacts/` directory using the naming pattern `<Type>-<project>`. The engineer may edit any artifact between steps.
 
 ## Step 0: Parse Arguments
 
@@ -55,24 +55,26 @@ After plan approval, generate a preview of the Jira ticket hierarchy:
 spike-executor preview-jira <project> --type spike
 ```
 
-Writes `artifacts/Jira-Preview-<project>.md` — a structured preview showing all epics and tasks that will be created, with descriptions and labels. **No tickets are created yet.**
+Writes `artifacts/SPIKE-Jira-Preview-<project>.md` — a structured preview showing all epics and stories that will be created, with descriptions and labels. **No tickets are created yet.**
 
 ### BREAKPOINT: Jira Structure Review
 
 **STOP.** Tell the user:
 
-> The Jira structure has been previewed at `artifacts/Jira-Preview-<project>.md`.
-> Review the epic/task hierarchy. When ready, say **"Create SPIKE Jiras"** to create the tickets.
+> The Jira structure has been previewed at `artifacts/SPIKE-Jira-Preview-<project>.md`.
+> Review the epic/story hierarchy. When ready, say **"Create SPIKE Jiras"** to create the tickets.
 
 If `--skip-jira` was specified, skip to Step 5.
 
 ## Step 4: Create SPIKE Jiras
 
 ```bash
-spike-executor sync-jira <project> --type spike
+spike-executor sync-jira <project>
 ```
 
-Creates Jira tickets and writes `artifacts/Jira-Links-<project>-spike.md` — a structured table of all created tickets with keys, types, summaries, and URLs.
+Creates Jira tickets and writes:
+- `artifacts/SPIKE-Jira-Tickets-<project>.md` — detailed ticket descriptions
+- `artifacts/Jira-Links-<project>-spike.md` — structured table of created tickets with keys, types, summaries, and URLs
 
 Requires: `JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN`. If not set, runs in dry-run mode.
 
@@ -86,16 +88,11 @@ Present the structured links output to the user.
 spike-executor research <project>
 ```
 
-Writes `artifacts/Research-Findings-<project>.yaml` — a structured YAML scaffold covering:
-- Community health metrics (stars, forks, contributors, issue resolution)
-- License compatibility assessment
-- Architecture analysis
-- UBI feasibility notes
-- Operator integration strategy
-- Security posture
-- Hardware requirements
+Writes:
+- `artifacts/Research-Findings-<project>.yaml` — structured YAML scaffold
+- `artifacts/Research-Findings-<project>.md` — human-readable research report
 
-The AI (or user) fills in these findings by researching the project's GitHub, documentation, and codebase.
+Covers: community health, license compatibility, architecture, UBI feasibility, operator integration, security posture, hardware requirements.
 
 ### 5b: Update Jira Tickets
 
@@ -103,18 +100,13 @@ The AI (or user) fills in these findings by researching the project's GitHub, do
 spike-executor update-jira-tickets <project>
 ```
 
-Pushes the research findings to the corresponding SPIKE Jira tickets.
-
-### 5c: Enrich Plan
-
-After research, the AI should update `artifacts/SPIKE-Plan-<project>.md` with actual findings replacing placeholder values.
+Pushes the research findings to the corresponding SPIKE Jira tickets and adds labels.
 
 ### BREAKPOINT: Research Review
 
 **STOP.** Tell the user:
 
 > Research findings have been captured in `artifacts/Research-Findings-<project>.yaml`.
-> The SPIKE plan has been enriched with actual data.
 > Review and say **"Approve Research"** to proceed to test planning.
 
 ## Step 6: Generate Test Plan & Suite
@@ -122,10 +114,10 @@ After research, the AI should update `artifacts/SPIKE-Plan-<project>.md` with ac
 ### 6a: Generate Test Plan
 
 ```bash
-spike-executor generate-test-plan <project>
+spike-executor generate-test-plan-cmd <project>
 ```
 
-Writes `artifacts/Test-Plan-<project>.md` — a human-readable test plan with 4 suites (15 checks) derived from Phase 2.
+Writes `artifacts/Test-Plan-<project>.md` — a human-readable test plan with 4 suites (14 checks) derived from Phase 2.
 
 ### BREAKPOINT: Test Plan Review
 
@@ -140,13 +132,17 @@ Writes `artifacts/Test-Plan-<project>.md` — a human-readable test plan with 4 
 spike-executor generate-test-suite <project>
 ```
 
-Writes `artifacts/test-script-<project>.sh` — the executable test script.
+Writes `artifacts/test_suite_<project>.py` — a pytest test suite with:
+- 4 domain-based test classes (TestUbi, TestOperator, TestSecurity, TestHardware)
+- Session-scoped fixtures for OpenShift login and namespace lifecycle
+- 14 test functions mapped to scoring check IDs
+- Manual checks as `pytest.skip()` (excluded from scoring)
 
 ### BREAKPOINT: Test Execution
 
 **STOP.** Tell the user:
 
-> Test suite generated at `artifacts/test-script-<project>.sh`.
+> Test suite generated at `artifacts/test_suite_<project>.py`.
 > **Before proceeding**, ensure you are logged into the target OpenShift cluster:
 > ```
 > oc login <cluster-url>
@@ -158,17 +154,29 @@ If `--skip-tests` was specified in Step 0, skip Steps 6-7 and jump to Step 8.
 
 ## Step 7: Run Tests + Score
 
+### 7a: Execute Tests
+
 ```bash
 spike-executor run-tests <project>
+```
+
+Runs the pytest suite against the cluster and writes `artifacts/Test-Results-<project>.yaml` — per-check pass/fail results parsed from JUnit XML output.
+
+### 7b: Calculate Score
+
+```bash
 spike-executor calculate-score <project>
 ```
 
 Writes:
-- `artifacts/Test-Results-<project>.yaml` — per-check pass/fail
-- `artifacts/Final-Report-<project>.yaml` — score, decision, domain breakdown
+- `artifacts/Feasibility-Report-<project>.yaml` — score, decision, domain breakdown
+- `artifacts/Feasibility-Report-<project>.md` — human-readable feasibility report
 
+Rubric-based scoring (0-3 scale): Full Pass (3), Partial (2), Minimal (1), Fail (0).
 Domain weights: UBI (25), Operator (20), Security (30), Hardware (25).
-Decision bands: GO >=85, PIVOT >=65, NO-GO <65.
+Formula: `(sum_of_check_scores / (num_checks * 3)) * weight`
+Decision bands: GO >= 80, PIVOT 55-79, NO-GO < 55.
+Security gate: any security check scoring 0 blocks GO.
 
 Present the score and decision:
 
@@ -176,90 +184,49 @@ Present the score and decision:
 - **PIVOT:** Tell the user: "Score is marginal. You may adjust and re-run, or say **'Generate RFE'** to proceed with caveats."
 - **NO-GO:** Tell the user: "Score does not meet threshold. Investigate the failing domains before proceeding." **Do NOT offer to generate the RFE.**
 
-## Step 8: Generate RFE
+## Step 8: Generate & Approve RFE
+
+### 8a: Generate RFE
 
 ```bash
 spike-executor generate-rfe <project>
 ```
 
-Writes `artifacts/RFE-<project>.md` with:
-- **WHY** — Business and technical justification, enriched from research findings and SPIKE evidence
-- **WHAT** — High-level scope and user capabilities (no implementation details)
-- **OUTCOME** — Measurable acceptance criteria
+Writes `artifacts/RFE-Input-<project>.md` in rfe-creator compatible format (YAML frontmatter + markdown body).
 
 ### BREAKPOINT: RFE Review
 
 **STOP.** Tell the user:
 
-> The RFE has been generated at `artifacts/RFE-<project>.md`.
-> **Please review and edit the RFE carefully** — the WHAT section should describe scope, not implementation.
-> The Implementation Plan will be derived from this approved RFE.
-> When satisfied, say **"Approve RFE"** to continue.
+> The RFE has been generated at `artifacts/RFE-Input-<project>.md`.
+> **Please review and edit the RFE carefully.**
+> When satisfied, say **"Approve RFE"** to submit, or **"Save RFE"** to save for later.
 
-## Step 9: Generate Implementation Plan + Jira Preview
-
-```bash
-spike-executor generate-impl-plan <project>
-```
-
-Writes all implementation deliverables:
-- `artifacts/Implementation-<project>.md` — 4-phase plan (Build & Packaging, Operator Integration, UI/Dashboard, QA & Documentation)
-- `artifacts/Impl-Breakdown-<project>.md` — Implementation Jira breakdown (4 epics)
-- `artifacts/Gap-Analysis-<project>.md` — Per-domain gap assessment with remediation
-- `artifacts/Security-Profile-<project>.md` — CVE exposure, rootless status, FIPS, air-gap
-- `artifacts/Impl-Jira-Preview-<project>.md` — Structured preview of implementation Jira tickets
-
-### BREAKPOINT: Implementation Review
-
-**STOP.** Tell the user:
-
-> The following deliverables have been generated:
-> - `artifacts/Implementation-<project>.md` — Implementation Plan
-> - `artifacts/Impl-Breakdown-<project>.md` — Jira Breakdown
-> - `artifacts/Gap-Analysis-<project>.md` — Gap Analysis
-> - `artifacts/Security-Profile-<project>.md` — Security Risk Profile
-> - `artifacts/Impl-Jira-Preview-<project>.md` — Jira Ticket Preview
->
-> Review all deliverables. When ready, say **"Create Impl Jiras"** to create implementation tickets.
-
-## Step 10: Create Impl Jiras
+### 8b: Approve RFE
 
 ```bash
-spike-executor sync-jira <project> --type impl
+spike-executor approve-rfe <project> --action submit   # or --action save
 ```
 
-Creates implementation Jira tickets and writes `artifacts/Jira-Links-<project>-impl.md` with structured ticket keys and URLs.
+Records the RFE approval decision in workflow state.
 
-Present the structured links output to the user.
+## Step 9: Complete
 
-## Step 11: Complete
-
-Present the final summary:
-
-```
-## SPIKE Complete: <project>
-
-### Artifacts
-- SPIKE Plan: artifacts/SPIKE-Plan-<project>.md
-- Jira Preview: artifacts/Jira-Preview-<project>.md
-- SPIKE Jira Links: artifacts/Jira-Links-<project>-spike.md
-- Research Findings: artifacts/Research-Findings-<project>.yaml
-- Test Plan: artifacts/Test-Plan-<project>.md
-- Test Script: artifacts/test-script-<project>.sh
-- Test Results: artifacts/Test-Results-<project>.yaml
-- Final Report: artifacts/Final-Report-<project>.yaml
-- RFE: artifacts/RFE-<project>.md
-- Implementation Plan: artifacts/Implementation-<project>.md
-- Impl Breakdown: artifacts/Impl-Breakdown-<project>.md
-- Gap Analysis: artifacts/Gap-Analysis-<project>.md
-- Security Profile: artifacts/Security-Profile-<project>.md
-- Impl Jira Preview: artifacts/Impl-Jira-Preview-<project>.md
-- Impl Jira Links: artifacts/Jira-Links-<project>-impl.md
-
-### Decision
-<GO|PIVOT|NO-GO> with score <X>/100
+```bash
+spike-executor complete <project>
 ```
 
-Tell the user the SPIKE investigation is complete.
+Writes `artifacts/SPIKE-Summary-<project>.md` — final summary with artifact inventory, score, decision, and timeline.
+
+Present the final summary to the user and tell them the SPIKE investigation is complete.
+
+## Workflow State
+
+The workflow tracks progress in `.spike-state-<project>.json`. Use these commands to check or resume:
+
+```bash
+spike-executor status <project>    # Show current state
+spike-executor resume <project>    # Resume from last saved step
+```
 
 $ARGUMENTS

@@ -11,6 +11,7 @@ from spike_executor.jira_sync import (
     update_jira_issue,
     add_labels,
     remove_labels,
+    markdown_to_adf,
     _api_call_with_retry,
     SPIKE_LABELS,
     REQUEST_TIMEOUT,
@@ -254,13 +255,16 @@ class TestCreateJiraEpics:
         mock_response.raise_for_status = MagicMock()
         mock_post.return_value = mock_response
 
-        payloads = [{"fields": {"summary": "Test Epic"}}]
+        payloads = [{"fields": {"summary": "Test Epic", "description": "Epic desc"}}]
         results = create_jira_epics(
             payloads, "https://jira.example.com", "user", "token",
         )
         assert len(results) == 1
         assert results[0]["key"] == "MYPROJ-1"
         mock_post.assert_called_once()
+        posted = mock_post.call_args.kwargs["json"]
+        assert posted["fields"]["description"]["type"] == "doc"
+        assert posted["fields"]["description"]["version"] == 1
 
     @patch("spike_executor.jira_sync.requests.post")
     def test_stories_linked_to_parent_epic(self, mock_post):
@@ -319,6 +323,9 @@ class TestUpdateJiraIssue:
         assert result["key"] == "PROJ-1"
         assert result["status"] == "updated"
         mock_put.assert_called_once()
+        posted_fields = mock_put.call_args.kwargs["json"]["fields"]
+        assert posted_fields["description"]["type"] == "doc"
+        assert posted_fields["description"]["version"] == 1
 
     def test_missing_url_raises(self):
         with pytest.raises(ValueError, match="jira_url"):
@@ -341,7 +348,7 @@ class TestApiCallWithRetry:
         mock_post.side_effect = [fail_resp, ok_resp]
 
         result = _api_call_with_retry(
-            "post", "https://jira.example.com/rest/api/2/issue",
+            "post", "https://jira.example.com/rest/api/3/issue",
             json={"fields": {}}, auth=("u", "t"), headers={},
         )
         assert result.status_code == 200
@@ -356,7 +363,7 @@ class TestApiCallWithRetry:
         mock_post.return_value = fail_resp
 
         result = _api_call_with_retry(
-            "post", "https://jira.example.com/rest/api/2/issue",
+            "post", "https://jira.example.com/rest/api/3/issue",
             json={"fields": {}}, auth=("u", "t"), headers={},
         )
         assert result.status_code == 502
@@ -370,7 +377,7 @@ class TestApiCallWithRetry:
         mock_post.return_value = resp
 
         result = _api_call_with_retry(
-            "post", "https://jira.example.com/rest/api/2/issue",
+            "post", "https://jira.example.com/rest/api/3/issue",
             json={"fields": {}}, auth=("u", "t"), headers={},
         )
         assert result.status_code == 400
@@ -387,7 +394,7 @@ class TestApiCallWithRetry:
         mock_put.side_effect = [fail_resp, fail_resp, ok_resp]
 
         _api_call_with_retry(
-            "put", "https://jira.example.com/rest/api/2/issue/PROJ-1",
+            "put", "https://jira.example.com/rest/api/3/issue/PROJ-1",
             json={}, auth=("u", "t"), headers={},
         )
         assert mock_sleep.call_args_list == [call(1), call(4)]
@@ -399,7 +406,7 @@ class TestApiCallWithRetry:
         mock_post.return_value = resp
 
         _api_call_with_retry(
-            "post", "https://jira.example.com/rest/api/2/issue",
+            "post", "https://jira.example.com/rest/api/3/issue",
             json={}, auth=("u", "t"), headers={},
         )
         _, kwargs = mock_post.call_args
@@ -462,3 +469,122 @@ class TestRemoveLabels:
     def test_missing_key_raises(self):
         with pytest.raises(ValueError, match="issue_key"):
             remove_labels("", ["x"], "https://jira.example.com", "user", "token")
+
+
+class TestMarkdownToAdf:
+    def test_empty_string(self):
+        result = markdown_to_adf("")
+        assert result == {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": []}]}
+
+    def test_plain_paragraph(self):
+        result = markdown_to_adf("Hello world")
+        assert result["type"] == "doc"
+        assert result["version"] == 1
+        assert len(result["content"]) == 1
+        para = result["content"][0]
+        assert para["type"] == "paragraph"
+        assert para["content"] == [{"type": "text", "text": "Hello world"}]
+
+    def test_heading(self):
+        result = markdown_to_adf("## Research Findings")
+        block = result["content"][0]
+        assert block["type"] == "heading"
+        assert block["attrs"]["level"] == 2
+        assert block["content"] == [{"type": "text", "text": "Research Findings"}]
+
+    def test_heading_levels(self):
+        result = markdown_to_adf("# H1\n### H3")
+        assert result["content"][0]["attrs"]["level"] == 1
+        assert result["content"][1]["attrs"]["level"] == 3
+
+    def test_bold_text(self):
+        result = markdown_to_adf("**Bold** normal")
+        para = result["content"][0]
+        assert para["type"] == "paragraph"
+        assert len(para["content"]) == 2
+        assert para["content"][0] == {"type": "text", "text": "Bold", "marks": [{"type": "strong"}]}
+        assert para["content"][1] == {"type": "text", "text": " normal"}
+
+    def test_bold_field_value(self):
+        result = markdown_to_adf("**Community Health:** Healthy")
+        para = result["content"][0]
+        assert para["content"][0] == {"type": "text", "text": "Community Health:", "marks": [{"type": "strong"}]}
+        assert para["content"][1] == {"type": "text", "text": " Healthy"}
+
+    def test_bullet_list(self):
+        result = markdown_to_adf("- Item one\n- Item two\n- Item three")
+        assert len(result["content"]) == 1
+        bl = result["content"][0]
+        assert bl["type"] == "bulletList"
+        assert len(bl["content"]) == 3
+        for item in bl["content"]:
+            assert item["type"] == "listItem"
+            assert item["content"][0]["type"] == "paragraph"
+
+    def test_checkbox_items(self):
+        result = markdown_to_adf("- [ ] Check one\n- [x] Check two")
+        bl = result["content"][0]
+        assert bl["type"] == "bulletList"
+        assert bl["content"][0]["content"][0]["content"][0]["text"] == "Check one"
+        assert bl["content"][1]["content"][0]["content"][0]["text"] == "Check two"
+
+    def test_numbered_items(self):
+        result = markdown_to_adf("- 1. First\n- 2. Second")
+        bl = result["content"][0]
+        assert bl["type"] == "bulletList"
+        assert bl["content"][0]["content"][0]["content"][0]["text"] == "First"
+        assert bl["content"][1]["content"][0]["content"][0]["text"] == "Second"
+
+    def test_horizontal_rule(self):
+        result = markdown_to_adf("Text above\n\n---\n\nText below")
+        types = [n["type"] for n in result["content"]]
+        assert types == ["paragraph", "rule", "paragraph"]
+
+    def test_mixed_story_description(self):
+        md = (
+            "## User Story\n\n"
+            "**As a** engineer, **I need to** test **because** quality\n\n"
+            "---\n\n"
+            "## Acceptance Criteria\n\n"
+            "- [ ] Criterion one\n"
+            "- [ ] Criterion two"
+        )
+        result = markdown_to_adf(md)
+        types = [n["type"] for n in result["content"]]
+        assert types == ["heading", "paragraph", "rule", "heading", "bulletList"]
+
+    def test_epic_description(self):
+        md = (
+            "## Problem Statement\n\n"
+            "The problem is X\n\n"
+            "---\n\n"
+            "## Desired Outcome\n\n"
+            "The outcome is Y\n\n"
+            "---\n\n"
+            "## User Stories\n\n"
+            "- 1. Story one\n"
+            "- 2. Story two"
+        )
+        result = markdown_to_adf(md)
+        types = [n["type"] for n in result["content"]]
+        assert types == [
+            "heading", "paragraph", "rule",
+            "heading", "paragraph", "rule",
+            "heading", "bulletList",
+        ]
+
+    def test_research_update(self):
+        md = (
+            "## Research Findings: myproject\n\n"
+            "---\n\n"
+            "## Community Health\n\n"
+            "- **Stars:** 10000\n"
+            "- **Health Assessment:** Healthy"
+        )
+        result = markdown_to_adf(md)
+        types = [n["type"] for n in result["content"]]
+        assert types == ["heading", "rule", "heading", "bulletList"]
+        bl = result["content"][3]
+        first_item_text = bl["content"][0]["content"][0]["content"]
+        assert first_item_text[0] == {"type": "text", "text": "Stars:", "marks": [{"type": "strong"}]}
+        assert first_item_text[1] == {"type": "text", "text": " 10000"}

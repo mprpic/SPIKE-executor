@@ -59,9 +59,9 @@ class TestSyncJira:
         mock_build.return_value = [{"fields": {"issuetype": {"name": "Epic"}, "summary": "Test"}}]
         mock_create.return_value = [{"key": "PROJ-1"}]
         mock_render.return_value = Path("artifacts/SPIKE-Jira-Tickets-myproject.md")
-        monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
-        monkeypatch.setenv("JIRA_USERNAME", "user")
-        monkeypatch.setenv("JIRA_API_TOKEN", "token")
+        monkeypatch.setenv("JIRA_SERVER", "https://jira.example.com")
+        monkeypatch.setenv("JIRA_USER", "user")
+        monkeypatch.setenv("JIRA_TOKEN", "token")
         result = runner.invoke(app, ["sync-jira", "myproject"])
         assert result.exit_code == 0
         assert "PROJ-1" in result.output
@@ -72,7 +72,7 @@ class TestSyncJira:
     def test_dry_run_no_jira_url(self, mock_build, mock_render, work_dir, monkeypatch):
         mock_build.return_value = [{"fields": {"issuetype": {"name": "Epic"}, "summary": "Test"}}]
         mock_render.return_value = Path("artifacts/SPIKE-Jira-Tickets-myproject.md")
-        monkeypatch.delenv("JIRA_URL", raising=False)
+        monkeypatch.delenv("JIRA_SERVER", raising=False)
         result = runner.invoke(app, ["sync-jira", "myproject"])
         assert "DRY-RUN" in result.output
 
@@ -83,9 +83,9 @@ class TestSyncJira:
         mock_build.return_value = [{"fields": {"issuetype": {"name": "Epic"}, "summary": "Test"}}]
         mock_create.return_value = [{"key": "PROJ-1"}]
         mock_render.return_value = Path("artifacts/Jira-Links-myproject-spike.md")
-        monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
-        monkeypatch.setenv("JIRA_USERNAME", "user")
-        monkeypatch.setenv("JIRA_API_TOKEN", "token")
+        monkeypatch.setenv("JIRA_SERVER", "https://jira.example.com")
+        monkeypatch.setenv("JIRA_USER", "user")
+        monkeypatch.setenv("JIRA_TOKEN", "token")
         result = runner.invoke(app, ["sync-jira", "myproject"])
         assert "Start Research" in result.output
 
@@ -115,7 +115,7 @@ class TestUpdateJiraTickets:
     def test_no_jira_url(self, work_dir, monkeypatch):
         (work_dir / "artifacts").mkdir()
         (work_dir / "artifacts" / "Research-Findings-myproject.yaml").write_text("project: myproject\n")
-        monkeypatch.delenv("JIRA_URL", raising=False)
+        monkeypatch.delenv("JIRA_SERVER", raising=False)
         result = runner.invoke(app, ["update-jira-tickets", "myproject"])
         assert result.exit_code == 0
         assert "JIRA_SERVER not set" in result.output
@@ -123,9 +123,9 @@ class TestUpdateJiraTickets:
     def test_no_links_file(self, work_dir, monkeypatch):
         (work_dir / "artifacts").mkdir()
         (work_dir / "artifacts" / "Research-Findings-myproject.yaml").write_text("project: myproject\n")
-        monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
-        monkeypatch.setenv("JIRA_USERNAME", "user")
-        monkeypatch.setenv("JIRA_API_TOKEN", "token")
+        monkeypatch.setenv("JIRA_SERVER", "https://jira.example.com")
+        monkeypatch.setenv("JIRA_USER", "user")
+        monkeypatch.setenv("JIRA_TOKEN", "token")
         result = runner.invoke(app, ["update-jira-tickets", "myproject"])
         assert result.exit_code == 0
         assert "Approve Research" in result.output
@@ -139,9 +139,9 @@ class TestUpdateJiraTickets:
             "community_health:\n  health_assessment: Healthy\nlicense:\n  type: Apache-2.0\n  compatible: true\n"
         )
         (work_dir / "artifacts" / "Jira-Links-myproject-spike.md").write_text("placeholder")
-        monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
-        monkeypatch.setenv("JIRA_USERNAME", "user")
-        monkeypatch.setenv("JIRA_API_TOKEN", "token")
+        monkeypatch.setenv("JIRA_SERVER", "https://jira.example.com")
+        monkeypatch.setenv("JIRA_USER", "user")
+        monkeypatch.setenv("JIRA_TOKEN", "token")
         mock_parse.return_value = ["PROJ-1", "PROJ-2", "PROJ-3"]
         mock_update.return_value = {"key": "PROJ-1", "status": "updated"}
 
@@ -159,9 +159,9 @@ class TestUpdateJiraTickets:
         (work_dir / "artifacts").mkdir()
         (work_dir / "artifacts" / "Research-Findings-myproject.yaml").write_text("project: myproject\n")
         (work_dir / "artifacts" / "Jira-Links-myproject-spike.md").write_text("placeholder")
-        monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
-        monkeypatch.setenv("JIRA_USERNAME", "user")
-        monkeypatch.setenv("JIRA_API_TOKEN", "token")
+        monkeypatch.setenv("JIRA_SERVER", "https://jira.example.com")
+        monkeypatch.setenv("JIRA_USER", "user")
+        monkeypatch.setenv("JIRA_TOKEN", "token")
         mock_parse.return_value = []
 
         result = runner.invoke(app, ["update-jira-tickets", "myproject"])

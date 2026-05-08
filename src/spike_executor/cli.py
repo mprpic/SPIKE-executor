@@ -56,11 +56,22 @@ def _epics_for_jira(rich_epics: list[dict]) -> list[dict]:
         tasks = []
         for story in epic.get("user_stories", []):
             desc_parts = [
+                "## User Story",
+                "",
                 f"**As a** {story['role']}, **I need to** {story['action']} **because** {story['reason']}",
                 "",
-                "**Acceptance Criteria:**",
+                "---",
+                "",
+                "## Acceptance Criteria",
+                "",
             ]
             desc_parts.extend(f"- [ ] {ac}" for ac in story.get("acceptance_criteria", []))
+            if story.get("functional_requirements"):
+                desc_parts.extend(["", "---", "", "## Functional Requirements", ""])
+                desc_parts.extend(f"- {fr}" for fr in story["functional_requirements"])
+            if story.get("non_functional_requirements"):
+                desc_parts.extend(["", "## Non-Functional Requirements", ""])
+                desc_parts.extend(f"- {nfr}" for nfr in story["non_functional_requirements"])
             tasks.append({
                 "name": story["title"],
                 "description": "\n".join(desc_parts),
@@ -68,13 +79,29 @@ def _epics_for_jira(rich_epics: list[dict]) -> list[dict]:
             })
         desc_parts = []
         if epic.get("problem_statement"):
-            desc_parts.append(f"**Problem Statement:** {epic['problem_statement']}")
+            desc_parts.append("## Problem Statement")
+            desc_parts.append("")
+            desc_parts.append(epic["problem_statement"])
         if epic.get("desired_outcome"):
-            desc_parts.append(f"\n**Desired Outcome:** {epic['desired_outcome']}")
+            desc_parts.append("")
+            desc_parts.append("---")
+            desc_parts.append("")
+            desc_parts.append("## Desired Outcome")
+            desc_parts.append("")
+            desc_parts.append(epic["desired_outcome"])
         if tasks:
-            desc_parts.append("\n**User Stories:**")
+            desc_parts.append("")
+            desc_parts.append("---")
+            desc_parts.append("")
+            desc_parts.append("## User Stories")
+            desc_parts.append("")
             for i, t in enumerate(tasks, 1):
-                desc_parts.append(f"- {i}. {t['name']}")
+                action = ""
+                for s in epic.get("user_stories", []):
+                    if s["title"] == t["name"]:
+                        action = f" — {s['action']}"
+                        break
+                desc_parts.append(f"- {i}. {t['name']}{action}")
 
         result.append({
             "name": epic["name"],
@@ -486,14 +513,91 @@ def update_jira_tickets(project: str = typer.Argument(..., help="Project name"))
         typer.echo(f"Next step: Say 'Approve Research' to continue without Jira update")
         return
 
+    community = findings.get("community_health", {})
+    license_info = findings.get("license", {})
+    arch = findings.get("architecture", {})
+    perf = findings.get("performance", {})
+    ubi = findings.get("ubi_analysis", {})
+    operator = findings.get("operator_analysis", {})
+    sec = findings.get("security_analysis", {})
+    hw = findings.get("hardware_analysis", {})
+
     summary_lines = [
         f"## Research Findings: {project}",
         "",
-        f"**Community Health:** {findings.get('community_health', {}).get('health_assessment', 'TBD')}",
-        f"**License:** {findings.get('license', {}).get('type', 'TBD')} (compatible: {findings.get('license', {}).get('compatible', False)})",
-        f"**Architecture:** {findings.get('architecture', {}).get('notes', 'TBD')}",
-        f"**UBI Analysis:** target {findings.get('ubi_analysis', {}).get('target_ubi_tier', 'TBD')}",
-        f"**Security:** rootless={findings.get('security_analysis', {}).get('rootless_feasible', False)}, fips={findings.get('security_analysis', {}).get('fips_compatible', False)}",
+        "---",
+        "",
+        "## Community Health",
+        "",
+        f"- **Repository:** {community.get('repository_url', 'TBD')}",
+        f"- **Stars:** {community.get('stars', 'TBD')}",
+        f"- **Forks:** {community.get('forks', 'TBD')}",
+        f"- **Contributors:** {community.get('contributors', 'TBD')}",
+        f"- **Monthly Commits:** {community.get('monthly_commits', 'TBD')}",
+        f"- **Open Issues:** {community.get('open_issues', 'TBD')}",
+        f"- **Issue Close Time (days):** {community.get('issue_close_time_days', 'TBD')}",
+        f"- **Last Release:** {community.get('last_release', 'TBD')}",
+        f"- **Health Assessment:** {community.get('health_assessment', 'TBD')}",
+        "",
+        "---",
+        "",
+        "## License",
+        "",
+        f"- **Type:** {license_info.get('type', 'TBD')}",
+        f"- **Compatible:** {license_info.get('compatible', 'TBD')}",
+        f"- **Notes:** {license_info.get('notes', 'TBD')}",
+        "",
+        "---",
+        "",
+        "## Architecture",
+        "",
+        f"- **Kubernetes Native:** {arch.get('kubernetes_native', 'TBD')}",
+        f"- **API Compatibility:** {arch.get('api_compatibility', 'TBD')}",
+        f"- **Deployment Model:** {arch.get('deployment_model', 'TBD')}",
+        f"- **Notes:** {arch.get('notes', 'TBD')}",
+        "",
+        "---",
+        "",
+        "## Performance",
+        "",
+        f"- **GPU Required:** {perf.get('gpu_required', 'TBD')}",
+        f"- **Resource Profile:** {perf.get('resource_profile', 'TBD')}",
+        f"- **Scalability Notes:** {perf.get('scalability_notes', 'TBD')}",
+        "",
+        "---",
+        "",
+        "## UBI Feasibility",
+        "",
+        f"- **Target Tier:** {ubi.get('target_ubi_tier', 'TBD')}",
+        f"- **Package Gaps:** {ubi.get('package_gaps', 'TBD')}",
+        f"- **Multi-Arch Feasible:** {ubi.get('multi_arch_feasible', 'TBD')}",
+        f"- **Dockerfile Complexity:** {ubi.get('dockerfile_complexity', 'TBD')}",
+        "",
+        "---",
+        "",
+        "## Operator Analysis",
+        "",
+        f"- **Has Own Operator:** {operator.get('has_own_operator', 'TBD')}",
+        f"- **DSC Mapping Strategy:** {operator.get('dsc_mapping_strategy', 'TBD')}",
+        f"- **RBAC Requirements:** {operator.get('rbac_requirements', 'TBD')}",
+        f"- **OLM Packaging:** {operator.get('olm_packaging', 'TBD')}",
+        "",
+        "---",
+        "",
+        "## Security",
+        "",
+        f"- **Rootless Feasible:** {sec.get('rootless_feasible', 'TBD')}",
+        f"- **Known CVEs:** {sec.get('known_cves', 'TBD')}",
+        f"- **FIPS Compatible:** {sec.get('fips_compatible', 'TBD')}",
+        f"- **Air-Gap Ready:** {sec.get('airgap_ready', 'TBD')}",
+        "",
+        "---",
+        "",
+        "## Hardware & MLOps",
+        "",
+        f"- **GPU Operator Compatible:** {hw.get('gpu_operator_compatible', 'TBD')}",
+        f"- **Prometheus Metrics:** {hw.get('prometheus_metrics', 'TBD')}",
+        f"- **S3 Storage Support:** {hw.get('s3_storage_support', 'TBD')}",
     ]
     description_update = "\n".join(summary_lines)
 

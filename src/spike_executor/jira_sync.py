@@ -1,3 +1,4 @@
+import copy
 import logging
 import re
 import time
@@ -17,6 +18,83 @@ SPIKE_LABELS = {
 RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
 MAX_RETRIES = 3
 REQUEST_TIMEOUT = 60
+
+
+def _parse_inline_marks(text: str) -> list[dict]:
+    """Split text on **bold** spans and return ADF text nodes with marks."""
+    segments = re.split(r"(\*\*.+?\*\*)", text)
+    nodes: list[dict] = []
+    for seg in segments:
+        if not seg:
+            continue
+        if seg.startswith("**") and seg.endswith("**"):
+            nodes.append({"type": "text", "text": seg[2:-2], "marks": [{"type": "strong"}]})
+        else:
+            nodes.append({"type": "text", "text": seg})
+    return nodes
+
+
+def markdown_to_adf(markdown: str) -> dict:
+    """Convert a markdown string to Atlassian Document Format (ADF).
+
+    Handles the subset used by SPIKE-executor: headings, bold, bullet lists,
+    checkboxes, numbered items, horizontal rules, and paragraphs.
+    """
+    if not markdown.strip():
+        return {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": []}]}
+
+    content: list[dict] = []
+    list_items: list[dict] = []
+
+    def _flush_list():
+        if list_items:
+            content.append({"type": "bulletList", "content": list(list_items)})
+            list_items.clear()
+
+    for line in markdown.split("\n"):
+        stripped = line.strip()
+
+        if not stripped:
+            _flush_list()
+            continue
+
+        if re.match(r"^-{3,}\s*$", stripped):
+            _flush_list()
+            content.append({"type": "rule"})
+            continue
+
+        heading_match = re.match(r"^(#{1,6})\s+(.+)$", stripped)
+        if heading_match:
+            _flush_list()
+            level = len(heading_match.group(1))
+            text = heading_match.group(2)
+            content.append({
+                "type": "heading",
+                "attrs": {"level": level},
+                "content": _parse_inline_marks(text),
+            })
+            continue
+
+        list_match = re.match(r"^-\s+(.*)$", stripped)
+        if list_match:
+            item_text = list_match.group(1)
+            item_text = re.sub(r"^\[[ x]]\s*", "", item_text)
+            item_text = re.sub(r"^\d+\.\s+", "", item_text)
+            list_items.append({
+                "type": "listItem",
+                "content": [{"type": "paragraph", "content": _parse_inline_marks(item_text)}],
+            })
+            continue
+
+        _flush_list()
+        content.append({"type": "paragraph", "content": _parse_inline_marks(stripped)})
+
+    _flush_list()
+
+    if not content:
+        content.append({"type": "paragraph", "content": []})
+
+    return {"type": "doc", "version": 1, "content": content}
 
 
 def _api_call_with_retry(
@@ -60,7 +138,7 @@ def add_labels(
     if not issue_key:
         raise ValueError("issue_key is required but was empty")
 
-    endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue/{issue_key}"
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/3/issue/{issue_key}"
     payload = {"update": {"labels": [{"add": label} for label in labels]}}
 
     response = _api_call_with_retry(
@@ -86,7 +164,7 @@ def remove_labels(
     if not issue_key:
         raise ValueError("issue_key is required but was empty")
 
-    endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue/{issue_key}"
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/3/issue/{issue_key}"
     payload = {"update": {"labels": [{"remove": label} for label in labels]}}
 
     response = _api_call_with_retry(
@@ -258,7 +336,7 @@ def create_jira_epics(
         raise ValueError("jira_url is required but was empty")
 
     results: list[dict] = []
-    endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue"
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/3/issue"
     epic_keys: dict[int, str] = {}
 
     for payload in payloads:
@@ -269,10 +347,15 @@ def create_jira_epics(
         if issue_type == "story" and epic_idx in epic_keys:
             payload["fields"]["parent"] = {"key": epic_keys[epic_idx]}
 
+        post_payload = copy.deepcopy(payload)
+        desc = post_payload.get("fields", {}).get("description")
+        if isinstance(desc, str) and desc:
+            post_payload["fields"]["description"] = markdown_to_adf(desc)
+
         response = _api_call_with_retry(
             "post",
             endpoint,
-            json=payload,
+            json=post_payload,
             auth=(username, token),
             headers={"Content-Type": "application/json"},
         )
@@ -304,8 +387,11 @@ def update_jira_issue(
     if not issue_key:
         raise ValueError("issue_key is required but was empty")
 
-    endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue/{issue_key}"
-    payload = {"fields": update_fields}
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/3/issue/{issue_key}"
+    api_fields = dict(update_fields)
+    if isinstance(api_fields.get("description"), str) and api_fields["description"]:
+        api_fields["description"] = markdown_to_adf(api_fields["description"])
+    payload = {"fields": api_fields}
 
     response = _api_call_with_retry(
         "put",

@@ -9,6 +9,25 @@ You are an RHOAI SPIKE investigation executor. Your job is to guide an engineer 
 
 All generated artifacts are written to the `artifacts/` directory using the naming pattern `<Type>-<project>`. The engineer may edit any artifact between steps.
 
+## Prerequisites
+
+Before beginning the SPIKE workflow, check for required tooling and credentials:
+
+1. **Jira credentials** (unless `--skip-jira` is specified):
+   - `JIRA_SERVER` — Jira instance URL (e.g. `https://issues.redhat.com`)
+   - `JIRA_USER` — Jira username (email)
+   - `JIRA_TOKEN` — Jira API token
+   - Check: `echo $JIRA_SERVER $JIRA_USER $JIRA_TOKEN`
+   - If missing, warn the user: "Jira credentials not set. Steps 4 and 5b will run in dry-run mode. Set JIRA_SERVER, JIRA_USER, and JIRA_TOKEN to enable Jira sync."
+
+2. **OpenShift CLI** (unless `--skip-tests` is specified):
+   - `oc` must be installed and on PATH
+   - Must be logged into a cluster: `oc whoami` should succeed
+   - Check: `which oc && oc whoami`
+   - If missing or not logged in, warn the user: "OpenShift CLI not available or not logged in. Steps 6-7 (test execution and scoring) will be skipped. Run `oc login <cluster-url>` to enable cluster tests."
+
+Do not block the workflow — just present a clear summary of what is available and what is missing so the user knows upfront which steps will be limited.
+
 ## Step 0: Parse Arguments
 
 Parse `$ARGUMENTS` for:
@@ -76,7 +95,7 @@ Creates Jira tickets and writes:
 - `artifacts/SPIKE-Jira-Tickets-<project>.md` — detailed ticket descriptions
 - `artifacts/Jira-Links-<project>-spike.md` — structured table of created tickets with keys, types, summaries, and URLs
 
-Requires: `JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN`. If not set, runs in dry-run mode.
+Requires: `JIRA_SERVER`, `JIRA_USER`, `JIRA_TOKEN`. If not set, runs in dry-run mode.
 
 Present the structured links output to the user.
 

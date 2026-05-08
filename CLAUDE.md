@@ -47,13 +47,15 @@ Each command prints a "Next step:" line to guide the human-in-the-loop workflow.
 
 ## Environment Variables
 
-Required for Jira sync only:
+Required for Jira sync only (aligned with rfe-creator):
 
 ```
-JIRA_URL=https://your-site.atlassian.net
-JIRA_USERNAME=your-email@example.com
-JIRA_API_TOKEN=your-api-token
+JIRA_SERVER=https://your-site.atlassian.net
+JIRA_USER=your-email@example.com
+JIRA_TOKEN=your-api-token
 ```
+
+Legacy names (`JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN`) are also supported as fallback.
 
 For test execution, `oc login` must be active on the target cluster.
 

@@ -198,16 +198,20 @@ def build_jira_payloads(
 ) -> list[dict]:
     """Build Jira REST API JSON payloads from parsed epic/task data.
 
-    Returns a flat list: one payload per epic, followed by one per task.
+    Returns a flat list: one payload per epic, followed by its stories.
     Every payload includes ``spike-executor-auto-created`` and
     ``spike-executor-spike`` labels for identification.
+    Each payload has a ``_meta`` key (stripped before POST) indicating
+    its type and parent epic index for hierarchy linking.
     """
     auto_labels = [SPIKE_LABELS["auto_created"], SPIKE_LABELS["spike"]]
     payloads: list[dict] = []
+    epic_index = 0
 
     for epic in epics:
         labels = list(set(epic.get("labels", []) + auto_labels))
         payloads.append({
+            "_meta": {"type": "epic", "epic_index": epic_index},
             "fields": {
                 "project": {"key": project_key},
                 "issuetype": {"name": "Epic"},
@@ -221,15 +225,18 @@ def build_jira_payloads(
         for task in epic.get("tasks", []):
             task_labels = list(set(task.get("labels", []) + auto_labels))
             payloads.append({
+                "_meta": {"type": "story", "epic_index": epic_index},
                 "fields": {
                     "project": {"key": project_key},
-                    "issuetype": {"name": "Task"},
+                    "issuetype": {"name": "Story"},
                     "summary": task["name"],
                     "description": task.get("description", ""),
                     "labels": task_labels,
                     "priority": {"name": priority},
                 }
             })
+
+        epic_index += 1
 
     return payloads
 
@@ -242,8 +249,9 @@ def create_jira_epics(
 ) -> list[dict]:
     """POST issue payloads to the Jira REST API.
 
-    Returns a list of response dicts (one per created issue).
-    Uses retry with exponential backoff for transient errors.
+    Creates Epics first, then links Stories to their parent Epic via
+    the ``parent`` field. Returns a list of response dicts (one per
+    created issue). Uses retry with exponential backoff for transient errors.
     Raises ValueError if jira_url is empty.
     """
     if not jira_url:
@@ -251,8 +259,16 @@ def create_jira_epics(
 
     results: list[dict] = []
     endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue"
+    epic_keys: dict[int, str] = {}
 
     for payload in payloads:
+        meta = payload.pop("_meta", {})
+        issue_type = meta.get("type", "")
+        epic_idx = meta.get("epic_index")
+
+        if issue_type == "story" and epic_idx in epic_keys:
+            payload["fields"]["parent"] = {"key": epic_keys[epic_idx]}
+
         response = _api_call_with_retry(
             "post",
             endpoint,
@@ -261,7 +277,11 @@ def create_jira_epics(
             headers={"Content-Type": "application/json"},
         )
         response.raise_for_status()
-        results.append(response.json())
+        result = response.json()
+        results.append(result)
+
+        if issue_type == "epic" and epic_idx is not None:
+            epic_keys[epic_idx] = result.get("key", "")
 
     return results
 

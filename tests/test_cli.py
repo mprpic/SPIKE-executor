@@ -118,7 +118,7 @@ class TestUpdateJiraTickets:
         monkeypatch.delenv("JIRA_URL", raising=False)
         result = runner.invoke(app, ["update-jira-tickets", "myproject"])
         assert result.exit_code == 0
-        assert "JIRA_URL not set" in result.output
+        assert "JIRA_SERVER not set" in result.output
 
     def test_no_links_file(self, work_dir, monkeypatch):
         (work_dir / "artifacts").mkdir()

@@ -37,6 +37,18 @@ app = typer.Typer(
 ARTIFACTS = "artifacts"
 
 
+def _jira_env() -> tuple[str, str, str]:
+    """Read Jira credentials from environment.
+
+    Prefers rfe-creator names (JIRA_SERVER, JIRA_USER, JIRA_TOKEN),
+    falls back to legacy names (JIRA_URL, JIRA_USERNAME, JIRA_API_TOKEN).
+    """
+    url = os.environ.get("JIRA_SERVER") or os.environ.get("JIRA_URL", "")
+    user = os.environ.get("JIRA_USER") or os.environ.get("JIRA_USERNAME", "")
+    token = os.environ.get("JIRA_TOKEN") or os.environ.get("JIRA_API_TOKEN", "")
+    return url, user, token
+
+
 def _epics_for_jira(rich_epics: list[dict]) -> list[dict]:
     """Convert rich epic context (with user_stories) to flat Jira-compatible format."""
     result = []
@@ -54,9 +66,19 @@ def _epics_for_jira(rich_epics: list[dict]) -> list[dict]:
                 "description": "\n".join(desc_parts),
                 "labels": epic.get("labels", []),
             })
+        desc_parts = []
+        if epic.get("problem_statement"):
+            desc_parts.append(f"**Problem Statement:** {epic['problem_statement']}")
+        if epic.get("desired_outcome"):
+            desc_parts.append(f"\n**Desired Outcome:** {epic['desired_outcome']}")
+        if tasks:
+            desc_parts.append("\n**User Stories:**")
+            for i, t in enumerate(tasks, 1):
+                desc_parts.append(f"- {i}. {t['name']}")
+
         result.append({
             "name": epic["name"],
-            "description": epic.get("problem_statement", ""),
+            "description": "\n".join(desc_parts),
             "labels": epic.get("labels", []),
             "tasks": tasks,
         })
@@ -133,7 +155,7 @@ def _build_epic_context(project: str) -> list[dict]:
                         "Scan for license conflicts in dependency tree",
                     ],
                     "non_functional_requirements": [
-                        "Must comply with Red Hat legal requirements for T&V runtimes",
+                        "Must comply with Red Hat legal requirements for OOTB runtimes",
                     ],
                 },
             ],
@@ -204,7 +226,7 @@ def _build_epic_context(project: str) -> list[dict]:
                         "Verify FIPS OpenSSL provider in container",
                     ],
                     "non_functional_requirements": [
-                        "Must pass Red Hat security hardening checklist for T&V runtimes",
+                        "Must pass Red Hat security hardening checklist for OOTB runtimes",
                     ],
                 },
                 {
@@ -298,23 +320,22 @@ def preview_jira(
 @app.command()
 def sync_jira(
     project: str = typer.Argument(..., help="Project name"),
+    jira_project: str = typer.Option("RHOAIENG", help="Jira project key"),
 ):
     """Step 4: Create Jira tickets and output structured artifact."""
-    jira_url = os.environ.get("JIRA_URL", "")
-    jira_user = os.environ.get("JIRA_USERNAME", "")
-    jira_token = os.environ.get("JIRA_API_TOKEN", "")
+    jira_url, jira_user, jira_token = _jira_env()
 
     epics = _epics_for_jira(_build_epic_context(project))
-    payloads = build_jira_payloads(epics, project.upper())
+    payloads = build_jira_payloads(epics, jira_project)
     typer.echo(f"[{project}] Syncing {len(payloads)} issues to Jira...")
 
     if not jira_url:
-        typer.echo("Warning: JIRA_URL not set. Payloads built but not submitted.", err=True)
+        typer.echo("Warning: JIRA_SERVER not set. Payloads built but not submitted.", err=True)
         for p in payloads:
             typer.echo(f"  [DRY-RUN] {p['fields'].get('issuetype', {}).get('name', '?')}: {p['fields'].get('summary', '?')}")
 
         _write_jira_artifact(project, payloads, "https://jira.example.com", dry_run=True)
-        typer.echo(f"Next step: Set JIRA_URL env vars and re-run, or say 'Start Research'")
+        typer.echo(f"Next step: Set JIRA_SERVER env vars and re-run, or say 'Start Research'")
         return
 
     results = create_jira_epics(payloads, jira_url, jira_user, jira_token)
@@ -453,13 +474,11 @@ def update_jira_tickets(project: str = typer.Argument(..., help="Project name"))
     with open(findings_path) as f:
         findings = yaml.safe_load(f) or {}
 
-    jira_url = os.environ.get("JIRA_URL", "")
-    jira_user = os.environ.get("JIRA_USERNAME", "")
-    jira_token = os.environ.get("JIRA_API_TOKEN", "")
+    jira_url, jira_user, jira_token = _jira_env()
 
     if not jira_url:
-        typer.echo("Warning: JIRA_URL not set. Research findings prepared but Jira tickets not updated.", err=True)
-        typer.echo(f"Next step: Set JIRA_URL env vars and re-run, or say 'Approve Research' to continue")
+        typer.echo("Warning: JIRA_SERVER not set. Research findings prepared but Jira tickets not updated.", err=True)
+        typer.echo(f"Next step: Set JIRA_SERVER env vars and re-run, or say 'Approve Research' to continue")
         return
 
     if not os.path.exists(links_path):
@@ -482,7 +501,7 @@ def update_jira_tickets(project: str = typer.Argument(..., help="Project name"))
 
     if not ticket_keys:
         typer.echo(f"[{project}] No real Jira ticket keys found in {links_path} (may be dry-run).")
-        typer.echo(f"Next step: Set JIRA_URL env vars, re-run sync-jira, then re-run update-jira-tickets")
+        typer.echo(f"Next step: Set JIRA_SERVER env vars, re-run sync-jira, then re-run update-jira-tickets")
         return
 
     typer.echo(f"[{project}] Updating {len(ticket_keys)} Jira tickets with research findings...")
@@ -679,7 +698,7 @@ def generate_rfe(project: str = typer.Argument(..., help="Project name")):
         "priority": "Normal",
         "size": "L",
         "summary": (
-            f"Enable {project} as a Tested & Verified runtime in Red Hat OpenShift AI, "
+            f"Enable {project} as a fully supported out-of-the-box runtime in Red Hat OpenShift AI, "
             f"allowing users to deploy and manage {project} workloads from the RHOAI dashboard."
         ),
         "problem_statement": (
@@ -695,7 +714,7 @@ def generate_rfe(project: str = typer.Argument(..., help="Project name")):
             f"SPIKE investigation validated feasibility with a score of "
             f"{score_data.get('score', 'N/A')}/100 ({score_data.get('decision', 'N/A')}). "
             f"Community health: {community.get('health_assessment', 'TBD')}. "
-            f"Adding {project} as a T&V runtime reduces customer onboarding friction "
+            f"Adding {project} as a fully supported OOTB runtime reduces customer onboarding friction "
             f"and positions RHOAI competitively in the model serving space."
         ),
         "user_scenarios": [
@@ -728,7 +747,7 @@ def generate_rfe(project: str = typer.Argument(..., help="Project name")):
             f"with all acceptance criteria met in both connected and disconnected environments."
         ),
         "in_scope": [
-            f"{project} as a Tested & Verified runtime in RHOAI",
+            f"{project} as a fully supported OOTB runtime in RHOAI",
             "Dashboard tile and KServe integration",
             "Operator lifecycle management",
         ],
@@ -738,7 +757,7 @@ def generate_rfe(project: str = typer.Argument(..., help="Project name")):
             f"{project} internal performance optimization",
         ],
         "open_questions": [
-            f"Which {project} version to pin for initial T&V qualification?",
+            f"Which {project} version to pin for initial OOTB qualification?",
             "GPU node pool requirements for QE testing?",
         ],
     }

@@ -213,8 +213,23 @@ class TestBuildJiraPayloads:
         epic_payload = payloads[0]
         task_payload = payloads[1]
         assert epic_payload["fields"]["issuetype"]["name"] == "Epic"
-        assert task_payload["fields"]["issuetype"]["name"] == "Task"
+        assert task_payload["fields"]["issuetype"]["name"] == "Story"
         assert task_payload["fields"]["summary"] == "Task 1"
+
+    def test_meta_tracks_epic_index(self):
+        epics = [
+            {"name": "E1", "description": "", "labels": [], "tasks": [
+                {"name": "S1", "description": "", "labels": []},
+            ]},
+            {"name": "E2", "description": "", "labels": [], "tasks": [
+                {"name": "S2", "description": "", "labels": []},
+            ]},
+        ]
+        payloads = build_jira_payloads(epics, "MYPROJ")
+        assert payloads[0]["_meta"] == {"type": "epic", "epic_index": 0}
+        assert payloads[1]["_meta"] == {"type": "story", "epic_index": 0}
+        assert payloads[2]["_meta"] == {"type": "epic", "epic_index": 1}
+        assert payloads[3]["_meta"] == {"type": "story", "epic_index": 1}
 
     def test_no_duplicate_labels(self):
         epics = [
@@ -246,6 +261,31 @@ class TestCreateJiraEpics:
         assert len(results) == 1
         assert results[0]["key"] == "MYPROJ-1"
         mock_post.assert_called_once()
+
+    @patch("spike_executor.jira_sync.requests.post")
+    def test_stories_linked_to_parent_epic(self, mock_post):
+        call_count = 0
+        def make_response(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            resp = MagicMock()
+            resp.status_code = 201
+            resp.json.return_value = {"key": f"PROJ-{call_count}"}
+            resp.raise_for_status = MagicMock()
+            return resp
+        mock_post.side_effect = make_response
+
+        payloads = [
+            {"_meta": {"type": "epic", "epic_index": 0}, "fields": {"summary": "Epic 1"}},
+            {"_meta": {"type": "story", "epic_index": 0}, "fields": {"summary": "Story 1"}},
+            {"_meta": {"type": "story", "epic_index": 0}, "fields": {"summary": "Story 2"}},
+        ]
+        results = create_jira_epics(payloads, "https://jira.example.com", "user", "token")
+        assert len(results) == 3
+        story1_call = mock_post.call_args_list[1]
+        story2_call = mock_post.call_args_list[2]
+        assert story1_call.kwargs["json"]["fields"]["parent"] == {"key": "PROJ-1"}
+        assert story2_call.kwargs["json"]["fields"]["parent"] == {"key": "PROJ-1"}
 
     def test_missing_env_raises(self):
         with pytest.raises(ValueError, match="jira_url"):

@@ -1,12 +1,20 @@
 import json
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, call
 
 import pytest
 
 from spike_executor.jira_sync import (
     parse_breakdown,
+    parse_jira_links,
     build_jira_payloads,
     create_jira_epics,
+    update_jira_issue,
+    add_labels,
+    remove_labels,
+    _api_call_with_retry,
+    SPIKE_LABELS,
+    REQUEST_TIMEOUT,
+    MAX_RETRIES,
 )
 
 
@@ -84,6 +92,68 @@ class TestParseBreakdown:
         assert epics == []
 
 
+SAMPLE_JIRA_LINKS = """\
+# Jira Tickets: myproject (SPIKE)
+
+**Date:** 2026-04-16
+**Jira URL:** https://jira.example.com
+**Total Created:** 3
+
+---
+
+| # | Key | Type | Summary | URL |
+|---|-----|------|---------|-----|
+| 1 | PROJ-1 | Epic | Community Assessment | [PROJ-1](https://jira.example.com/browse/PROJ-1) |
+| 2 | PROJ-2 | Task | Community health audit | [PROJ-2](https://jira.example.com/browse/PROJ-2) |
+| 3 | PROJ-3 | Task | Architecture review | [PROJ-3](https://jira.example.com/browse/PROJ-3) |
+"""
+
+SAMPLE_DRY_RUN_LINKS = """\
+# Jira Tickets: myproject (SPIKE (DRY-RUN))
+
+**Date:** 2026-04-16
+**Jira URL:** https://jira.example.com
+**Total Created:** 2
+
+---
+
+| # | Key | Type | Summary | URL |
+|---|-----|------|---------|-----|
+| 1 | DRY-RUN-1 | Epic | Community Assessment | [DRY-RUN-1](https://jira.example.com/browse/DRY-RUN-1) |
+| 2 | DRY-RUN-2 | Task | Community health audit | [DRY-RUN-2](https://jira.example.com/browse/DRY-RUN-2) |
+"""
+
+
+class TestParseJiraLinks:
+    def test_extracts_real_keys(self, tmp_path):
+        f = tmp_path / "links.md"
+        f.write_text(SAMPLE_JIRA_LINKS)
+        keys = parse_jira_links(str(f))
+        assert keys == ["PROJ-1", "PROJ-2", "PROJ-3"]
+
+    def test_skips_dry_run_keys(self, tmp_path):
+        f = tmp_path / "links.md"
+        f.write_text(SAMPLE_DRY_RUN_LINKS)
+        keys = parse_jira_links(str(f))
+        assert keys == []
+
+    def test_mixed_keys(self, tmp_path):
+        mixed = SAMPLE_JIRA_LINKS + (
+            "| 4 | DRY-RUN-1 | Task | Dry run task | "
+            "[DRY-RUN-1](https://jira.example.com/browse/DRY-RUN-1) |\n"
+        )
+        f = tmp_path / "links.md"
+        f.write_text(mixed)
+        keys = parse_jira_links(str(f))
+        assert keys == ["PROJ-1", "PROJ-2", "PROJ-3"]
+
+    def test_empty_file(self, tmp_path):
+        f = tmp_path / "empty.md"
+        f.write_text("")
+        keys = parse_jira_links(str(f))
+        assert keys == []
+
+
 class TestBuildJiraPayloads:
     def test_builds_correct_structure(self):
         epics = [
@@ -101,7 +171,27 @@ class TestBuildJiraPayloads:
         assert fields["issuetype"]["name"] == "Epic"
         assert fields["summary"] == "My Epic"
         assert fields["description"] == "Epic desc"
-        assert fields["labels"] == ["spike"]
+        assert fields["priority"] == {"name": "Normal"}
+
+    def test_includes_spike_executor_labels(self):
+        epics = [
+            {
+                "name": "My Epic",
+                "description": "Epic desc",
+                "labels": ["spike"],
+                "tasks": [{"name": "T1", "description": "", "labels": []}],
+            }
+        ]
+        payloads = build_jira_payloads(epics, "MYPROJ")
+        for payload in payloads:
+            labels = payload["fields"]["labels"]
+            assert SPIKE_LABELS["auto_created"] in labels
+            assert SPIKE_LABELS["spike"] in labels
+
+    def test_custom_priority(self):
+        epics = [{"name": "E", "description": "", "labels": [], "tasks": []}]
+        payloads = build_jira_payloads(epics, "MYPROJ", priority="High")
+        assert payloads[0]["fields"]["priority"] == {"name": "High"}
 
     def test_nested_tasks(self):
         epics = [
@@ -125,6 +215,19 @@ class TestBuildJiraPayloads:
         assert epic_payload["fields"]["issuetype"]["name"] == "Epic"
         assert task_payload["fields"]["issuetype"]["name"] == "Task"
         assert task_payload["fields"]["summary"] == "Task 1"
+
+    def test_no_duplicate_labels(self):
+        epics = [
+            {
+                "name": "E",
+                "description": "",
+                "labels": [SPIKE_LABELS["auto_created"], "extra"],
+                "tasks": [],
+            }
+        ]
+        payloads = build_jira_payloads(epics, "MYPROJ")
+        labels = payloads[0]["fields"]["labels"]
+        assert labels.count(SPIKE_LABELS["auto_created"]) == 1
 
 
 class TestCreateJiraEpics:
@@ -160,3 +263,162 @@ class TestCreateJiraEpics:
             create_jira_epics(
                 payloads, "https://jira.example.com", "user", "token",
             )
+
+
+class TestUpdateJiraIssue:
+    @patch("spike_executor.jira_sync.requests.put")
+    def test_success(self, mock_put):
+        mock_response = MagicMock()
+        mock_response.status_code = 204
+        mock_response.raise_for_status = MagicMock()
+        mock_put.return_value = mock_response
+
+        result = update_jira_issue(
+            "PROJ-1", {"description": "Updated"}, "https://jira.example.com", "user", "token",
+        )
+        assert result["key"] == "PROJ-1"
+        assert result["status"] == "updated"
+        mock_put.assert_called_once()
+
+    def test_missing_url_raises(self):
+        with pytest.raises(ValueError, match="jira_url"):
+            update_jira_issue("PROJ-1", {}, "", "user", "token")
+
+    def test_missing_key_raises(self):
+        with pytest.raises(ValueError, match="issue_key"):
+            update_jira_issue("", {}, "https://jira.example.com", "user", "token")
+
+
+class TestApiCallWithRetry:
+    @patch("spike_executor.jira_sync.time.sleep")
+    @patch("spike_executor.jira_sync.requests.post")
+    def test_retries_on_429(self, mock_post, mock_sleep):
+        fail_resp = MagicMock()
+        fail_resp.status_code = 429
+        ok_resp = MagicMock()
+        ok_resp.status_code = 200
+        ok_resp.json.return_value = {"key": "PROJ-1"}
+        mock_post.side_effect = [fail_resp, ok_resp]
+
+        result = _api_call_with_retry(
+            "post", "https://jira.example.com/rest/api/2/issue",
+            json={"fields": {}}, auth=("u", "t"), headers={},
+        )
+        assert result.status_code == 200
+        assert mock_post.call_count == 2
+        mock_sleep.assert_called_once_with(1)
+
+    @patch("spike_executor.jira_sync.time.sleep")
+    @patch("spike_executor.jira_sync.requests.post")
+    def test_retries_on_502(self, mock_post, mock_sleep):
+        fail_resp = MagicMock()
+        fail_resp.status_code = 502
+        mock_post.return_value = fail_resp
+
+        result = _api_call_with_retry(
+            "post", "https://jira.example.com/rest/api/2/issue",
+            json={"fields": {}}, auth=("u", "t"), headers={},
+        )
+        assert result.status_code == 502
+        assert mock_post.call_count == MAX_RETRIES + 1
+
+    @patch("spike_executor.jira_sync.time.sleep")
+    @patch("spike_executor.jira_sync.requests.post")
+    def test_no_retry_on_400(self, mock_post, mock_sleep):
+        resp = MagicMock()
+        resp.status_code = 400
+        mock_post.return_value = resp
+
+        result = _api_call_with_retry(
+            "post", "https://jira.example.com/rest/api/2/issue",
+            json={"fields": {}}, auth=("u", "t"), headers={},
+        )
+        assert result.status_code == 400
+        assert mock_post.call_count == 1
+        mock_sleep.assert_not_called()
+
+    @patch("spike_executor.jira_sync.time.sleep")
+    @patch("spike_executor.jira_sync.requests.put")
+    def test_exponential_backoff(self, mock_put, mock_sleep):
+        fail_resp = MagicMock()
+        fail_resp.status_code = 503
+        ok_resp = MagicMock()
+        ok_resp.status_code = 204
+        mock_put.side_effect = [fail_resp, fail_resp, ok_resp]
+
+        _api_call_with_retry(
+            "put", "https://jira.example.com/rest/api/2/issue/PROJ-1",
+            json={}, auth=("u", "t"), headers={},
+        )
+        assert mock_sleep.call_args_list == [call(1), call(4)]
+
+    @patch("spike_executor.jira_sync.requests.post")
+    def test_uses_60s_timeout(self, mock_post):
+        resp = MagicMock()
+        resp.status_code = 201
+        mock_post.return_value = resp
+
+        _api_call_with_retry(
+            "post", "https://jira.example.com/rest/api/2/issue",
+            json={}, auth=("u", "t"), headers={},
+        )
+        _, kwargs = mock_post.call_args
+        assert kwargs["timeout"] == REQUEST_TIMEOUT
+
+
+class TestAddLabels:
+    @patch("spike_executor.jira_sync.requests.put")
+    def test_adds_labels(self, mock_put):
+        resp = MagicMock()
+        resp.status_code = 204
+        resp.raise_for_status = MagicMock()
+        mock_put.return_value = resp
+
+        add_labels("PROJ-1", ["spike-executor-auto-created"], "https://jira.example.com", "user", "token")
+        _, kwargs = mock_put.call_args
+        payload = kwargs["json"]
+        assert payload == {"update": {"labels": [{"add": "spike-executor-auto-created"}]}}
+
+    @patch("spike_executor.jira_sync.requests.put")
+    def test_multiple_labels(self, mock_put):
+        resp = MagicMock()
+        resp.status_code = 204
+        resp.raise_for_status = MagicMock()
+        mock_put.return_value = resp
+
+        add_labels("PROJ-1", ["label-a", "label-b"], "https://jira.example.com", "user", "token")
+        _, kwargs = mock_put.call_args
+        ops = kwargs["json"]["update"]["labels"]
+        assert len(ops) == 2
+        assert {"add": "label-a"} in ops
+        assert {"add": "label-b"} in ops
+
+    def test_missing_url_raises(self):
+        with pytest.raises(ValueError, match="jira_url"):
+            add_labels("PROJ-1", ["x"], "", "user", "token")
+
+    def test_missing_key_raises(self):
+        with pytest.raises(ValueError, match="issue_key"):
+            add_labels("", ["x"], "https://jira.example.com", "user", "token")
+
+
+class TestRemoveLabels:
+    @patch("spike_executor.jira_sync.requests.put")
+    def test_removes_labels(self, mock_put):
+        resp = MagicMock()
+        resp.status_code = 204
+        resp.raise_for_status = MagicMock()
+        mock_put.return_value = resp
+
+        remove_labels("PROJ-1", ["old-label"], "https://jira.example.com", "user", "token")
+        _, kwargs = mock_put.call_args
+        payload = kwargs["json"]
+        assert payload == {"update": {"labels": [{"remove": "old-label"}]}}
+
+    def test_missing_url_raises(self):
+        with pytest.raises(ValueError, match="jira_url"):
+            remove_labels("PROJ-1", ["x"], "", "user", "token")
+
+    def test_missing_key_raises(self):
+        with pytest.raises(ValueError, match="issue_key"):
+            remove_labels("", ["x"], "https://jira.example.com", "user", "token")

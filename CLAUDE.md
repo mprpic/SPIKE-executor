@@ -1,30 +1,46 @@
 # SPIKE Executor
 
-Skills for executing SPIKE investigations with human-in-the-loop approval gates on OpenShift.
+Skills for executing RHOAI SPIKE investigations with human-in-the-loop approval gates on OpenShift.
 
 ## Artifact Conventions
 
-All commands read from and write to the `artifacts/` directory in the working directory.
+All commands read from and write to the `artifacts/` directory. Files use the `<Type>-<project>` naming pattern.
 
 ```
 artifacts/
-  spike_plan.md              # Generated SPIKE investigation plan
-  jira_breakdown.md          # Epic/Task breakdown for Jira sync
-  rfe_document.md            # RFE document for submission
-  implementation_plan.md     # Phased implementation plan
-  test_results.yaml          # Cluster test results (SCC, UBI checks)
-  score_report.yaml          # Feasibility score and GO/PIVOT/NO-GO decision
+  SPIKE-Plan-<project>.md              # 3-phase SPIKE investigation plan
+  SPIKE-Jira-Preview-<project>.md      # SPIKE Jira structure preview (no tickets created)
+  SPIKE-Jira-Tickets-<project>.md      # Detailed Jira ticket artifact with descriptions
+  Jira-Links-<project>-spike.md        # Created SPIKE Jira ticket keys/URLs
+  Research-Findings-<project>.yaml     # Structured research findings (AI enrichment)
+  Research-Findings-<project>.md       # Human-readable research findings report
+  Test-Plan-<project>.md               # Human-readable test plan (4 suites, 14 checks)
+  test_suite_<project>.py              # Generated pytest test suite
+  Test-Results-<project>.yaml          # Per-check pass/fail results
+  Feasibility-Report-<project>.md      # Rubric-based feasibility report with per-check breakdown
+  Feasibility-Report-<project>.yaml    # Machine-readable score + domain breakdown
+  RFE-Input-<project>.md               # RFE document (rfe-creator compatible format)
+  SPIKE-Summary-<project>.md           # Final summary with artifact inventory + timeline
+  .spike-state-<project>.json          # Workflow state persistence
 ```
 
-## CLI Commands
+## CLI Commands (9-Step Workflow)
 
 ```bash
-spike-executor generate-plan <project>        # Render SPIKE plan from template
-spike-executor generate-breakdown <project>   # Render Jira epic/task breakdown
-spike-executor run-tests <project>            # Execute OpenShift cluster tests
-spike-executor calculate-score <project>      # Score test results, output decision
-spike-executor generate-rfe <project>         # Render RFE document
-spike-executor sync-jira <project> --type spike  # Parse breakdown, POST to Jira
+spike-executor generate-plan <project>          # Step 2: 3-phase SPIKE plan
+spike-executor preview-jira <project>           # Step 3: Jira structure preview
+spike-executor sync-jira <project>              # Step 4: Create SPIKE Jira tickets + links
+spike-executor research <project>               # Step 5a: Research findings scaffold (YAML + MD)
+spike-executor update-jira-tickets <project>    # Step 5b: Push findings to Jira
+spike-executor generate-test-plan-cmd <project> # Step 6a: Human-readable test plan
+spike-executor generate-test-suite <project>    # Step 6b: Pytest test suite
+spike-executor run-tests <project>              # Step 7a: Execute pytest suite
+spike-executor calculate-score <project>        # Step 7b: Rubric-based scoring
+spike-executor generate-rfe <project>           # Step 8a: RFE input document
+spike-executor approve-rfe <project>            # Step 8b: RFE approval gate (HITL)
+spike-executor complete <project>               # Step 9: Finalize SPIKE + summary
+spike-executor status <project>                 # Show workflow state
+spike-executor resume <project>                 # Resume from last saved step
 ```
 
 Each command prints a "Next step:" line to guide the human-in-the-loop workflow.
@@ -39,31 +55,55 @@ JIRA_USERNAME=your-email@example.com
 JIRA_API_TOKEN=your-api-token
 ```
 
-## Template Variables
+For test execution, `oc login` must be active on the target cluster.
 
-Templates live in `templates/` and use Jinja2 with `StrictUndefined`. Common variables:
+## Scoring
 
-- `project` (str): Project name
-- `date` (str): ISO date string
-- `hypothesis` (str): SPIKE hypothesis
-- `objectives` (list[str]): Investigation objectives
-- `risks` (list[str]): Identified risks
-- `epics` (list[dict]): Epic/task structure for Jira breakdown
-- `phases` (list[dict]): Implementation phases
-- `acceptance_criteria` (list[str]): RFE acceptance criteria
+Rubric-based scoring (0-3 scale) across 4 domains (14 total checks):
 
-## Scoring Weights
+| Score | Level      | Meaning                              |
+|-------|------------|--------------------------------------|
+| 3     | Full Pass  | Meets all criteria, production-ready |
+| 2     | Partial    | Works with minor gaps                |
+| 1     | Minimal    | Significant gaps, feasible with effort |
+| 0     | Fail       | Fundamental blocker                  |
 
-| Check              | Points |
-|--------------------|--------|
-| rootless_execution | 30     |
-| ubi_compatible     | 25     |
-| gpu_allocation     | 25     |
-| license            | 20     |
+| Domain              | Weight | Checks |
+|---------------------|--------|--------|
+| UBI Feasibility     | 25     | ubi_base_image, ubi_package_deps, ubi_multi_arch, ubi_dockerfile |
+| Operator Integration| 20     | operator_dsc_cr, operator_rbac, operator_olm |
+| Security & Hardening| 30     | sec_rootless, sec_cve_scan, sec_fips_crypto, sec_airgap |
+| Hardware & MLOps    | 25     | hw_gpu_alloc, hw_prometheus, hw_s3_storage |
 
-Decision bands: GO (>=85), PIVOT (65-84), NO-GO (<65).
+Domain score = (sum_of_check_scores / (num_checks * 3)) * weight.
 
-## State Persistence
+Decision bands: GO (>= 80), PIVOT (55-79), NO-GO (< 55).
 
-Long-running sessions write config to `tmp/` files to survive context compression.
-Each skill invocation uses distinct file prefixes to avoid collisions.
+Security critical failure gate: if ANY security check scores 0, the decision cannot be GO.
+
+## Modules
+
+- `plan_generator.py`: Jinja2 template renderer
+- `test_generator.py`: Phase 2 parser + pytest test suite generator
+- `test_executor.py`: Runs pytest suites, parses JUnit XML results
+- `scorer.py`: Rubric-based scoring (0-3) with security gate + GO/PIVOT/NO-GO bands
+- `jira_sync.py`: Markdown parser + Jira REST API sync (retry, labels, issue update)
+- `state.py`: Workflow state persistence (.spike-state-<project>.json)
+- `cli.py`: Typer CLI with 9-step workflow commands
+
+## Templates
+
+- `spike_plan.md.j2`: 3-phase SPIKE plan
+- `spike_epic_template.md.j2`: EPIC/User Stories preview with acceptance criteria
+- `jira_tickets.md.j2`: Detailed Jira ticket artifact
+- `jira_links.md.j2`: Structured Jira ticket links table
+- `jira_preview.md.j2`: Jira structure preview with counts
+- `jira_breakdown.md.j2`: EPIC/TASK markdown for Jira sync
+- `research_findings.yaml.j2`: Research findings YAML scaffold
+- `research_findings.md.j2`: Human-readable research findings report
+- `test_suites.md.j2`: Human-readable test plan
+- `test_results.md.j2`: Test results report
+- `feasibility_report.md.j2`: Rubric-based feasibility report with per-check breakdown
+- `rfe_document.md.j2`: WHY/WHAT/OUTCOME RFE format (legacy)
+- `rfe_input.md.j2`: rfe-creator compatible RFE input (YAML frontmatter + markdown)
+- `spike_summary.md.j2`: Final SPIKE summary with artifact inventory

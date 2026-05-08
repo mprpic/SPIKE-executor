@@ -1,0 +1,17 @@
+# Jira Tickets: {{ project }} ({{ sync_type }})
+
+**Date:** {{ date }}
+**Jira URL:** {{ jira_url }}
+**Total Created:** {{ tickets | length }}
+
+---
+
+| # | Key | Type | Summary | URL |
+|---|-----|------|---------|-----|
+{% for ticket in tickets %}
+| {{ loop.index }} | {{ ticket.key }} | {{ ticket.type }} | {{ ticket.summary }} | [{{ ticket.key }}]({{ jira_url }}/browse/{{ ticket.key }}) |
+{% endfor %}
+
+---
+
+*Created by SPIKE-executor for project {{ project }}*

@@ -1,7 +1,102 @@
+import logging
 import re
+import time
 from pathlib import Path
 
 import requests
+
+logger = logging.getLogger(__name__)
+
+SPIKE_LABEL_PREFIX = "spike-executor-"
+SPIKE_LABELS = {
+    "auto_created": f"{SPIKE_LABEL_PREFIX}auto-created",
+    "auto_updated": f"{SPIKE_LABEL_PREFIX}auto-updated",
+    "spike": f"{SPIKE_LABEL_PREFIX}spike",
+}
+
+RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+MAX_RETRIES = 3
+REQUEST_TIMEOUT = 60
+
+
+def _api_call_with_retry(
+    method: str,
+    url: str,
+    *,
+    json: dict | None = None,
+    auth: tuple[str, str] | None = None,
+    headers: dict | None = None,
+) -> requests.Response:
+    """Make an HTTP request with retry and exponential backoff for transient errors."""
+    for attempt in range(MAX_RETRIES + 1):
+        response = getattr(requests, method)(
+            url,
+            json=json,
+            auth=auth,
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if response.status_code not in RETRYABLE_STATUS_CODES or attempt == MAX_RETRIES:
+            return response
+        wait = 4 ** attempt
+        logger.warning(
+            "Jira API returned %d, retrying in %ds (attempt %d/%d)",
+            response.status_code, wait, attempt + 1, MAX_RETRIES,
+        )
+        time.sleep(wait)
+    return response
+
+
+def add_labels(
+    issue_key: str,
+    labels: list[str],
+    jira_url: str,
+    username: str,
+    token: str,
+) -> None:
+    """Add labels to an existing Jira issue without replacing existing ones."""
+    if not jira_url:
+        raise ValueError("jira_url is required but was empty")
+    if not issue_key:
+        raise ValueError("issue_key is required but was empty")
+
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue/{issue_key}"
+    payload = {"update": {"labels": [{"add": label} for label in labels]}}
+
+    response = _api_call_with_retry(
+        "put",
+        endpoint,
+        json=payload,
+        auth=(username, token),
+        headers={"Content-Type": "application/json"},
+    )
+    response.raise_for_status()
+
+
+def remove_labels(
+    issue_key: str,
+    labels: list[str],
+    jira_url: str,
+    username: str,
+    token: str,
+) -> None:
+    """Remove labels from an existing Jira issue."""
+    if not jira_url:
+        raise ValueError("jira_url is required but was empty")
+    if not issue_key:
+        raise ValueError("issue_key is required but was empty")
+
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue/{issue_key}"
+    payload = {"update": {"labels": [{"remove": label} for label in labels]}}
+
+    response = _api_call_with_retry(
+        "put",
+        endpoint,
+        json=payload,
+        auth=(username, token),
+        headers={"Content-Type": "application/json"},
+    )
+    response.raise_for_status()
 
 
 def parse_breakdown(filepath: str) -> list[dict]:
@@ -80,32 +175,59 @@ def _extract_task_labels(text: str) -> list[str]:
     return [label.strip() for label in raw.split(",") if label.strip()]
 
 
-def build_jira_payloads(epics: list[dict], project_key: str) -> list[dict]:
+def parse_jira_links(filepath: str) -> list[str]:
+    """Parse ticket keys from a Jira links markdown table.
+
+    Reads lines matching ``| # | KEY | Type | ...`` and returns a list of
+    issue keys (e.g. ``['PROJ-1', 'PROJ-2']``).  Keys starting with
+    ``DRY-RUN`` are filtered out.
+    """
+    text = Path(filepath).read_text()
+    if not text.strip():
+        return []
+
+    pattern = re.compile(r"^\|\s*\d+\s*\|\s*(\S+)\s*\|", re.MULTILINE)
+    keys = [m.group(1) for m in pattern.finditer(text)]
+    return [k for k in keys if not k.startswith("DRY-RUN")]
+
+
+def build_jira_payloads(
+    epics: list[dict],
+    project_key: str,
+    priority: str = "Normal",
+) -> list[dict]:
     """Build Jira REST API JSON payloads from parsed epic/task data.
 
     Returns a flat list: one payload per epic, followed by one per task.
+    Every payload includes ``spike-executor-auto-created`` and
+    ``spike-executor-spike`` labels for identification.
     """
+    auto_labels = [SPIKE_LABELS["auto_created"], SPIKE_LABELS["spike"]]
     payloads: list[dict] = []
 
     for epic in epics:
+        labels = list(set(epic.get("labels", []) + auto_labels))
         payloads.append({
             "fields": {
                 "project": {"key": project_key},
                 "issuetype": {"name": "Epic"},
                 "summary": epic["name"],
                 "description": epic.get("description", ""),
-                "labels": epic.get("labels", []),
+                "labels": labels,
+                "priority": {"name": priority},
             }
         })
 
         for task in epic.get("tasks", []):
+            task_labels = list(set(task.get("labels", []) + auto_labels))
             payloads.append({
                 "fields": {
                     "project": {"key": project_key},
                     "issuetype": {"name": "Task"},
                     "summary": task["name"],
                     "description": task.get("description", ""),
-                    "labels": task.get("labels", []),
+                    "labels": task_labels,
+                    "priority": {"name": priority},
                 }
             })
 
@@ -121,6 +243,7 @@ def create_jira_epics(
     """POST issue payloads to the Jira REST API.
 
     Returns a list of response dicts (one per created issue).
+    Uses retry with exponential backoff for transient errors.
     Raises ValueError if jira_url is empty.
     """
     if not jira_url:
@@ -130,7 +253,8 @@ def create_jira_epics(
     endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue"
 
     for payload in payloads:
-        response = requests.post(
+        response = _api_call_with_retry(
+            "post",
             endpoint,
             json=payload,
             auth=(username, token),
@@ -140,3 +264,35 @@ def create_jira_epics(
         results.append(response.json())
 
     return results
+
+
+def update_jira_issue(
+    issue_key: str,
+    update_fields: dict,
+    jira_url: str,
+    username: str,
+    token: str,
+) -> dict:
+    """PUT updated fields to an existing Jira issue.
+
+    Returns the response dict.
+    Uses retry with exponential backoff for transient errors.
+    Raises ValueError if jira_url or issue_key is empty.
+    """
+    if not jira_url:
+        raise ValueError("jira_url is required but was empty")
+    if not issue_key:
+        raise ValueError("issue_key is required but was empty")
+
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/2/issue/{issue_key}"
+    payload = {"fields": update_fields}
+
+    response = _api_call_with_retry(
+        "put",
+        endpoint,
+        json=payload,
+        auth=(username, token),
+        headers={"Content-Type": "application/json"},
+    )
+    response.raise_for_status()
+    return {"key": issue_key, "status": "updated"}

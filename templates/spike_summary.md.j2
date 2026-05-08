@@ -1,0 +1,40 @@
+# SPIKE Summary: {{ project }}
+
+**Date:** {{ date }}
+**Decision:** {{ decision }}
+**Score:** {{ score }}/100
+
+---
+
+## Score Breakdown
+
+| Domain | Score |
+|--------|-------|
+{% for domain, info in domain_scores.items() %}
+| {{ domain | replace("_", " ") | title }} | {{ info.weighted_score }}/{{ info.weight }} |
+{% endfor %}
+
+## Artifacts Produced
+
+| Step | Artifact | Status |
+|------|----------|--------|
+{% for artifact in artifacts %}
+| {{ artifact.step }} | {{ artifact.name }} | {{ artifact.status }} |
+{% endfor %}
+
+## RFE Status
+
+- **Status:** {{ rfe_status }}
+{% if rfe_artifact %}
+- **Artifact:** {{ rfe_artifact }}
+{% endif %}
+
+## Timeline
+
+{% for step in completed_steps %}
+- Step {{ step.id }}: {{ step.name }} ({{ step.date }})
+{% endfor %}
+
+---
+
+*SPIKE investigation completed by SPIKE-executor for project {{ project }}*

@@ -1,0 +1,59 @@
+---
+rfe_id: "RFE-001"
+title: "{{ title }}"
+priority: "{{ priority }}"
+size: "{{ size | default('L') }}"
+status: "Draft"
+---
+
+## Summary
+
+{{ summary }}
+
+## Problem Statement
+
+{{ problem_statement }}
+
+## Affected Customers
+
+{{ affected_customers }}
+
+## Business Justification
+
+{{ business_justification }}
+
+## User Scenarios
+
+{% for scenario in user_scenarios %}
+- As a **{{ scenario.role }}**, I need to **{{ scenario.action }}** because **{{ scenario.reason }}**
+{% endfor %}
+
+## Acceptance Criteria
+
+{% for criterion in acceptance_criteria %}
+- [ ] {{ criterion }}
+{% endfor %}
+
+## Success Criteria
+
+{{ success_criteria }}
+
+## Scope
+
+### In Scope
+
+{% for item in in_scope %}
+- {{ item }}
+{% endfor %}
+
+### Out of Scope
+
+{% for item in out_of_scope %}
+- {{ item }}
+{% endfor %}
+
+## Open Questions
+
+{% for question in open_questions %}
+- {{ question }}
+{% endfor %}

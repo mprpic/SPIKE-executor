@@ -6,27 +6,37 @@
 
 ---
 
-## Summary
+## WHY (The Justification)
 
-{{ summary }}
+### Business Justification
+{{ why_business }}
 
-## Problem Statement
+### Technical Justification
+{{ why_technical }}
 
-{{ business_need }}
+### SPIKE Evidence
+{{ why_spike_evidence }}
 
-## Affected Customers
+---
 
-{{ customer_impact }}
+## WHAT (The Solution)
 
-## Business Justification
+{{ what_summary }}
 
-{{ business_justification | default("See problem statement and customer impact above.") }}
-
-## Acceptance Criteria
-
-{% for criterion in acceptance_criteria %}
-- [ ] {{ criterion }}
+### User Capabilities
+{% for cap in what_user_capabilities %}
+- {{ cap }}
 {% endfor %}
+
+---
+
+## OUTCOME (Acceptance Criteria)
+
+{% for outcome in outcomes %}
+- [ ] {{ outcome }}
+{% endfor %}
+
+---
 
 ## Non-Functional Requirements
 

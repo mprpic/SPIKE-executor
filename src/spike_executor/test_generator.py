@@ -49,30 +49,36 @@ SUITE_CHECKS: dict[str, list[tuple[str, str, str]]] = {
         (
             "ubi_base_image",
             "Pull target UBI image, verify it runs in namespace",
-            '_oc("run", "ubi-test", "--image=registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '_oc("run", "ubi-test", f"--image={PROJECT_IMAGE}",\n'
             '    "--restart=Never", "--command", "--", "echo", "ok", "-n", NS)\n'
             '_oc("wait", "--for=condition=Ready", "pod/ubi-test", "-n", NS, "--timeout=60s")',
         ),
         (
             "ubi_package_deps",
             "Install project Python/system deps on UBI",
-            '_oc("run", "ubi-deps", "--image=registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '_oc("run", "ubi-deps", f"--image={PROJECT_IMAGE}",\n'
             '    "--restart=Never", "--command", "--", "microdnf", "install", "-y", "python3-pip",\n'
             '    "-n", NS)',
         ),
         (
             "ubi_multi_arch",
             "Verify image manifest includes x86_64",
-            '_oc("image", "info", "registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '_oc("image", "info", DEFAULT_IMAGE,\n'
             '    "--filter-by-os=linux/amd64")',
         ),
         (
             "ubi_dockerfile",
             "Build modified Dockerfile from UBI base",
-            'subprocess.run(\n'
-            '    ["podman", "build", "-f", "-", "-t", "spike-ubi-test", "."],\n'
-            '    input=b"FROM registry.access.redhat.com/ubi9/ubi-minimal\\n",\n'
-            '    check=True, capture_output=True)',
+            'if UBI_DOCKERFILE and os.path.exists(UBI_DOCKERFILE):\n'
+            '    subprocess.run(\n'
+            '        ["podman", "build", "-f", UBI_DOCKERFILE, "-t", PROJECT_IMAGE,\n'
+            '         os.path.dirname(UBI_DOCKERFILE)],\n'
+            '        check=True, capture_output=True, timeout=600)\n'
+            'else:\n'
+            '    subprocess.run(\n'
+            '        ["podman", "build", "-f", "-", "-t", "spike-ubi-test", "."],\n'
+            '        input=b"FROM registry.access.redhat.com/ubi9/ubi-minimal\\n",\n'
+            '        check=True, capture_output=True)',
         ),
     ],
     "operator": [
@@ -98,7 +104,7 @@ SUITE_CHECKS: dict[str, list[tuple[str, str, str]]] = {
         (
             "sec_rootless",
             "Deploy under restricted-v2 SCC, verify non-root UID",
-            '_oc("run", "sec-test", "--image=registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '_oc("run", "sec-test", f"--image={PROJECT_IMAGE}",\n'
             '    "--restart=Never", "--command", "--", "id", "-n", NS)\n'
             'time.sleep(5)\n'
             'result = subprocess.run(["oc", "logs", "sec-test", "-n", NS],\n'
@@ -109,12 +115,11 @@ SUITE_CHECKS: dict[str, list[tuple[str, str, str]]] = {
             "sec_cve_scan",
             "Scan container image for known CVEs",
             'if shutil.which("grype"):\n'
-            '    subprocess.run(["grype", "registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '    subprocess.run(["grype", PROJECT_IMAGE,\n'
             '                     "--fail-on", "high"], check=True, capture_output=True)\n'
             'elif shutil.which("trivy"):\n'
             '    subprocess.run(["trivy", "image", "--severity", "HIGH,CRITICAL",\n'
-            '                     "--exit-code", "1",\n'
-            '                     "registry.access.redhat.com/ubi9/ubi-minimal"],\n'
+            '                     "--exit-code", "1", PROJECT_IMAGE],\n'
             '                    check=True, capture_output=True)\n'
             'else:\n'
             '    pytest.skip("Neither grype nor trivy found")',
@@ -122,7 +127,7 @@ SUITE_CHECKS: dict[str, list[tuple[str, str, str]]] = {
         (
             "sec_fips_crypto",
             "Check OpenSSL FIPS provider in container",
-            '_oc("run", "fips-test", "--image=registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '_oc("run", "fips-test", f"--image={PROJECT_IMAGE}",\n'
             '    "--restart=Never", "--command", "--", "openssl", "list", "-providers", "-n", NS)\n'
             'time.sleep(5)\n'
             'result = subprocess.run(["oc", "logs", "fips-test", "-n", NS],\n'
@@ -140,10 +145,10 @@ SUITE_CHECKS: dict[str, list[tuple[str, str, str]]] = {
             "hw_gpu_alloc",
             "Request nvidia.com/gpu resource, verify scheduling",
             'overrides = json.dumps({"spec": {"containers": [{"name": "gpu-test",\n'
-            '    "image": "registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '    "image": PROJECT_IMAGE,\n'
             '    "resources": {"limits": {"nvidia.com/gpu": "1"}},\n'
             '    "command": ["nvidia-smi"]}]}})\n'
-            '_oc("run", "gpu-test", "--image=registry.access.redhat.com/ubi9/ubi-minimal",\n'
+            '_oc("run", "gpu-test", f"--image={PROJECT_IMAGE}",\n'
             '    "--restart=Never", f"--overrides={overrides}", "-n", NS)',
         ),
         (
@@ -174,18 +179,31 @@ _DOMAIN_SUITE_NAMES = {
 }
 
 
-def generate_test_script(phase2_data: dict[str, list[str]], project: str, output_dir: str) -> Path:
+def generate_test_script(
+    phase2_data: dict[str, list[str]],
+    project: str,
+    output_dir: str,
+    ubi_dockerfile_path: str | None = None,
+) -> Path:
     """Generate an executable pytest test suite for SPIKE checks.
+
+    When *ubi_dockerfile_path* is provided, the generated suite builds a
+    project-specific UBI image and uses it instead of bare ubi9/ubi-minimal.
 
     Returns the path to the generated test file.
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
+    default_image = "registry.access.redhat.com/ubi9/ubi-minimal"
+    project_image = f"spike-{project.lower()}-ubi:test"
+    use_project_image = ubi_dockerfile_path is not None
+
     lines = [
         f'"""Auto-generated SPIKE test suite for {project}."""',
         "",
         "import json",
+        "import os",
         "import shutil",
         "import subprocess",
         "import time",
@@ -195,6 +213,22 @@ def generate_test_script(phase2_data: dict[str, list[str]], project: str, output
         "",
         f'PROJECT = "{project}"',
         f'NS = "spike-test-{project}"',
+        f'DEFAULT_IMAGE = "{default_image}"',
+    ]
+
+    if use_project_image:
+        escaped = ubi_dockerfile_path.replace("\\", "\\\\")
+        lines += [
+            f'UBI_DOCKERFILE = "{escaped}"',
+            f'PROJECT_IMAGE = "{project_image}"',
+        ]
+    else:
+        lines += [
+            "UBI_DOCKERFILE = None",
+            f"PROJECT_IMAGE = DEFAULT_IMAGE",
+        ]
+
+    lines += [
         "",
         "",
         "def _oc(*args: str) -> subprocess.CompletedProcess:",
@@ -211,6 +245,25 @@ def generate_test_script(phase2_data: dict[str, list[str]], project: str, output
         '        pytest.exit("Not logged into OpenShift. Run `oc login` first.")',
         "",
         "",
+    ]
+
+    if use_project_image:
+        lines += [
+            '@pytest.fixture(scope="session", autouse=True)',
+            "def build_project_image():",
+            '    """Build project-specific UBI image from research Dockerfile."""',
+            "    if not os.path.exists(UBI_DOCKERFILE):",
+            '        pytest.fail(f"UBI Dockerfile not found: {UBI_DOCKERFILE}")',
+            "    build_dir = os.path.dirname(UBI_DOCKERFILE)",
+            '    cmd = ["podman", "build", "-f", UBI_DOCKERFILE, "-t", PROJECT_IMAGE, build_dir]',
+            "    result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)",
+            "    if result.returncode != 0:",
+            '        pytest.fail(f"UBI image build failed:\\n{result.stderr}")',
+            "",
+            "",
+        ]
+
+    lines += [
         '@pytest.fixture(scope="session", autouse=True)',
         "def namespace():",
         '    """Create ephemeral namespace for tests; delete on teardown."""',

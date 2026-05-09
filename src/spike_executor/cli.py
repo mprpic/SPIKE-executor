@@ -1,8 +1,15 @@
+import logging
+import netrc
 import os
 from datetime import date
+from pathlib import Path
+from urllib.parse import urlparse
 
+import requests
 import typer
 import yaml
+
+logger = logging.getLogger(__name__)
 
 from spike_executor.plan_generator import render_template
 from spike_executor.scorer import (
@@ -22,10 +29,13 @@ from spike_executor.test_generator import (
 from spike_executor.jira_sync import (
     parse_breakdown,
     parse_jira_links,
+    parse_jira_links_with_summary,
     build_jira_payloads,
     create_jira_epics,
     update_jira_issue,
+    add_comment,
     add_labels,
+    transition_issue,
     SPIKE_LABELS,
 )
 
@@ -36,16 +46,595 @@ app = typer.Typer(
 
 ARTIFACTS = "artifacts"
 
+STORY_SECTION_MAP = [
+    ("community health", ["community_health"]),
+    ("architecture review", ["architecture", "performance"]),
+    ("license compliance", ["license"]),
+    ("ubi feasibility", ["ubi_analysis"]),
+    ("operator integration", ["operator_analysis"]),
+    ("security hardening", ["security_analysis"]),
+    ("hardware", ["hardware_analysis"]),
+    ("model", ["model_ecosystem"]),
+]
+
+
+def _match_sections_for_summary(summary: str) -> list[str]:
+    """Return the research section keys relevant to a ticket summary."""
+    lowered = summary.lower()
+    for keyword, sections in STORY_SECTION_MAP:
+        if keyword in lowered:
+            return sections
+    return []
+
+
+def _format_community_health(data: dict) -> list[str]:
+    lines = [
+        "## Community Health",
+        "",
+        f"- **Repository:** {data.get('repository_url', 'TBD')}",
+        f"- **Stars:** {data.get('stars', 'TBD')}",
+        f"- **Forks:** {data.get('forks', 'TBD')}",
+        f"- **Watchers:** {data.get('watchers', 'TBD')}",
+        f"- **Contributors:** {data.get('contributors', 'TBD')}",
+        f"- **Open Issues:** {data.get('open_issues', 'TBD')}",
+        f"- **Median Issue Close Time (days):** {data.get('median_issue_close_days', 'TBD')}",
+        f"- **Health Assessment:** {data.get('health_assessment', 'TBD')}",
+    ]
+    governance = data.get("governance_model")
+    if governance and governance != "TBD":
+        lines.append(f"- **Governance Model:** {governance}")
+    release = data.get("release_cadence", {})
+    if release.get("latest_version", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Release Cadence",
+            f"- **Latest Version:** {release.get('latest_version', 'TBD')}",
+            f"- **Latest Release Date:** {release.get('latest_release_date', 'TBD')}",
+            f"- **Total Releases:** {release.get('total_releases', 'TBD')}",
+            f"- **Avg Days Between Releases:** {release.get('avg_days_between_releases', 'TBD')}",
+            f"- **Assessment:** {release.get('release_cadence_assessment', 'TBD')}",
+        ])
+    test_infra = data.get("test_infrastructure", {})
+    if test_infra.get("ci_system", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Test Infrastructure",
+            f"- **CI System:** {test_infra.get('ci_system', 'TBD')}",
+            f"- **Test Frameworks:** {', '.join(test_infra.get('test_frameworks', ['TBD']))}",
+            f"- **Coverage:** {test_infra.get('test_coverage_percentage', 'TBD')}%",
+            f"- **Test Types:** {', '.join(test_infra.get('test_types_present', ['TBD']))}",
+            f"- **Test Gaps Assessment:** {test_infra.get('test_gaps_assessment', 'TBD')}",
+        ])
+        critical_areas = test_infra.get("critical_untested_areas", [])
+        if critical_areas and critical_areas[0].get("function", "TBD") != "TBD":
+            lines.append("")
+            lines.append("### Critical Untested Areas")
+            for area in critical_areas:
+                lines.append(f"- **{area.get('function', '?')}** ({area.get('file_path', '?')}): {area.get('why_critical_for_rhoai', 'TBD')}")
+    detail = data.get("health_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_license(data: dict) -> list[str]:
+    lines = [
+        "## License",
+        "",
+        f"- **Type:** {data.get('type', 'TBD')}",
+        f"- **SPDX Identifier:** {data.get('spdx_identifier', 'TBD')}",
+        f"- **Compatible with Red Hat:** {data.get('compatible_with_redhat', data.get('compatible', 'TBD'))}",
+        f"- **Transitive Risks:** {data.get('transitive_risks', 'TBD')}",
+    ]
+    if data.get("license_url", "TBD") != "TBD":
+        lines.append(f"- **License URL:** {data['license_url']}")
+    detail = data.get("license_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_architecture(data: dict) -> list[str]:
+    lines = [
+        "## Architecture",
+        "",
+        f"- **Kubernetes Native:** {data.get('kubernetes_native', 'TBD')}",
+        f"- **Deployment Model:** {data.get('deployment_model', 'TBD')}",
+        f"- **API Compatibility:** {data.get('api_compatibility', 'TBD')}",
+        f"- **Container Architecture:** {data.get('container_architecture', 'TBD')}",
+        f"- **Multi-Tenancy:** {data.get('multi_tenancy', 'TBD')}",
+    ]
+    detail = data.get("architecture_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_performance(data: dict) -> list[str]:
+    lines = [
+        "## Performance",
+        "",
+        f"- **GPU Required:** {data.get('gpu_required', 'TBD')}",
+        f"- **Resource Profile:** {data.get('resource_profile', 'TBD')}",
+        f"- **Benchmark Data:** {data.get('benchmark_data', 'TBD')}",
+        f"- **Scalability Notes:** {data.get('scalability_notes', 'TBD')}",
+    ]
+    detail = data.get("performance_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_ubi_analysis(data: dict) -> list[str]:
+    lines = [
+        "## UBI Feasibility",
+        "",
+        f"- **Target Tier:** {data.get('target_ubi_tier', 'TBD')}",
+        f"- **Package Gaps:** {data.get('package_gaps', 'TBD')}",
+        f"- **Multi-Arch Feasible:** {data.get('multi_arch_feasible', 'TBD')}",
+        f"- **Dockerfile Complexity:** {data.get('dockerfile_complexity', 'TBD')}",
+    ]
+
+    migration_steps = data.get("dockerfile_migration_steps", [])
+    if migration_steps and migration_steps[0].get("action", "TBD") != "TBD":
+        lines.extend(["", "### Dockerfile Migration Steps", ""])
+        for step in migration_steps:
+            lines.append(f"**Step {step.get('step', '?')}:** {step.get('action', 'TBD')}")
+            lines.append(f"{step.get('details', '')}")
+            lines.append("")
+
+    pkg_mapping = data.get("package_mapping", [])
+    if pkg_mapping and pkg_mapping[0].get("apt_package", "TBD") != "TBD":
+        lines.extend([
+            "### Package Mapping",
+            "",
+            "| Upstream Package | RPM Equivalent | Available in UBI | Notes |",
+            "|-----------------|----------------|------------------|-------|",
+        ])
+        for pkg in pkg_mapping:
+            lines.append(
+                f"| {pkg.get('apt_package', 'TBD')} | {pkg.get('rpm_equivalent', 'TBD')} "
+                f"| {pkg.get('available_in_ubi', False)} | {pkg.get('notes', '')} |"
+            )
+        lines.append("")
+
+    sample_df = data.get("sample_dockerfile", "")
+    if sample_df and "TBD" not in sample_df[:30]:
+        lines.extend(["### Sample UBI Dockerfile", "", "```dockerfile", sample_df.strip(), "```", ""])
+
+    size_est = data.get("image_size_estimate", {})
+    if size_est.get("final_estimate", "TBD") != "TBD":
+        lines.extend([
+            "### Image Size Estimates",
+            "",
+            "| Layer | Size |",
+            "|-------|------|",
+            f"| Base (ubi-minimal) | {size_est.get('base_ubi_minimal', 'TBD')} |",
+            f"| + Python | {size_est.get('with_python', 'TBD')} |",
+            f"| + Dependencies | {size_est.get('with_dependencies', 'TBD')} |",
+            f"| **Final Estimate** | **{size_est['final_estimate']}** |",
+            "",
+        ])
+
+    build_cmds = data.get("build_commands", [])
+    if build_cmds and build_cmds[0] != "TBD":
+        lines.extend(["### Build Commands", ""])
+        for cmd in build_cmds:
+            lines.extend([f"```bash", cmd, "```", ""])
+
+    verify_cmds = data.get("verification_commands", [])
+    if verify_cmds and verify_cmds[0] != "TBD":
+        lines.extend(["### Verification Commands", ""])
+        for cmd in verify_cmds:
+            lines.extend([f"```bash", cmd, "```", ""])
+
+    blockers = data.get("known_blockers", [])
+    if blockers and blockers[0].get("blocker", "TBD") != "TBD":
+        lines.extend(["### Known Blockers", ""])
+        for b in blockers:
+            lines.append(
+                f"- **{b.get('blocker', 'TBD')}** ({b.get('severity', 'unknown')}): "
+                f"{b.get('workaround', 'No workaround identified')}"
+            )
+        lines.append("")
+
+    arch = data.get("arch_analysis", {})
+    if arch:
+        x86 = arch.get("x86_64", {})
+        arm = arch.get("aarch64", {})
+        if x86.get("notes", "TBD") != "TBD" or arm.get("notes", "TBD") != "TBD":
+            lines.extend([
+                "### Per-Architecture Analysis",
+                "",
+                "| Architecture | Feasible | Tested | Notes |",
+                "|-------------|----------|--------|-------|",
+                f"| x86_64 | {x86.get('feasible', False)} | {x86.get('tested', False)} | {x86.get('notes', 'TBD')} |",
+                f"| aarch64 | {arm.get('feasible', False)} | {arm.get('tested', False)} | {arm.get('notes', 'TBD')} |",
+                "",
+            ])
+
+    detail = data.get("ubi_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_operator_analysis(data: dict) -> list[str]:
+    lines = [
+        "## Operator Analysis",
+        "",
+        f"- **Has Own Operator:** {data.get('has_own_operator', 'TBD')}",
+        f"- **DSC Mapping Strategy:** {data.get('dsc_mapping_strategy', 'TBD')}",
+        f"- **RBAC Requirements:** {data.get('rbac_requirements', 'TBD')}",
+        f"- **OLM Packaging:** {data.get('olm_packaging', 'TBD')}",
+    ]
+    detail = data.get("operator_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_security_analysis(data: dict) -> list[str]:
+    lines = [
+        "## Security",
+        "",
+        f"- **Rootless Feasible:** {data.get('rootless_feasible', 'TBD')}",
+        f"- **Known CVEs:** {data.get('known_cves', 'TBD')}",
+        f"- **FIPS Compatible:** {data.get('fips_compatible', 'TBD')}",
+        f"- **Air-Gap Ready:** {data.get('airgap_ready', 'TBD')}",
+        f"- **Security Policy Present:** {data.get('security_policy_present', 'TBD')}",
+        f"- **SBOM Available:** {data.get('sbom_available', 'TBD')}",
+        f"- **Signed Releases:** {data.get('signed_releases', 'TBD')}",
+    ]
+    for sub_key, label in [
+        ("rootless_detail", "Rootless Execution"),
+        ("cve_detail", "CVE Analysis"),
+        ("fips_detail", "FIPS Compliance"),
+        ("airgap_detail", "Air-Gap Readiness"),
+    ]:
+        detail = data.get(sub_key, {})
+        if detail.get("finding", "TBD") != "TBD":
+            lines.extend([
+                "",
+                f"### {label}",
+                f"- **Finding:** {detail.get('finding', 'TBD')}",
+                f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+                f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+            ])
+            for url in detail.get("evidence", []):
+                lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_hardware_analysis(data: dict) -> list[str]:
+    lines = [
+        "## Hardware & MLOps",
+        "",
+        f"- **GPU Operator Compatible:** {data.get('gpu_operator_compatible', 'TBD')}",
+        f"- **Prometheus Metrics:** {data.get('prometheus_metrics', 'TBD')}",
+        f"- **S3 Storage Support:** {data.get('s3_storage_support', 'TBD')}",
+    ]
+    detail = data.get("hardware_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "",
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_model_ecosystem(data: dict) -> list[str]:
+    lines = ["## Model Ecosystem", ""]
+
+    # Supported formats
+    formats = data.get("supported_formats", [])
+    if formats and formats[0].get("format", "TBD") != "TBD":
+        lines.extend(["### Supported Model Formats", "",
+                       "| Format | Native Support | Notes |",
+                       "|--------|---------------|-------|"])
+        for fmt in formats:
+            lines.append(f"| {fmt.get('format', 'TBD')} | {fmt.get('native_support', False)} | {fmt.get('notes', '')} |")
+        lines.append("")
+
+    # Model categories
+    categories = data.get("model_categories", [])
+    if categories and categories[0].get("category", "TBD") != "TBD":
+        lines.extend(["### Model Categories", "",
+                       "| Category | Supported | Notes |",
+                       "|----------|-----------|-------|"])
+        for cat in categories:
+            lines.append(f"| {cat.get('category', 'TBD')} | {cat.get('supported', False)} | {cat.get('notes', '')} |")
+        lines.append("")
+
+    # Compatible models
+    models = data.get("compatible_models", [])
+    if models and models[0].get("name", "TBD") != "TBD":
+        lines.extend(["### Compatible Open-Source Models", "",
+                       "| Model | Format | Verified | Notes |",
+                       "|-------|--------|----------|-------|"])
+        for m in models:
+            lines.append(f"| {m.get('name', 'TBD')} | {m.get('format', 'TBD')} | {m.get('verified', False)} | {m.get('notes', '')} |")
+        lines.append("")
+
+    # Model registries
+    registries = data.get("model_registries", [])
+    if registries and registries[0].get("registry", "TBD") != "TBD":
+        lines.extend(["### Model Registry Integration", "",
+                       "| Registry | Integration Type | Notes |",
+                       "|----------|-----------------|-------|"])
+        for reg in registries:
+            lines.append(f"| {reg.get('registry', 'TBD')} | {reg.get('integration_type', 'TBD')} | {reg.get('notes', '')} |")
+        lines.append("")
+
+    # Model loading
+    loading = data.get("model_loading", {})
+    if loading.get("mechanism", "TBD") != "TBD":
+        lines.extend([
+            "### Model Loading", "",
+            f"- **Mechanism:** {loading.get('mechanism', 'TBD')}",
+            f"- **S3 Support:** {loading.get('supports_s3', False)}",
+            f"- **PVC Support:** {loading.get('supports_pvc', False)}",
+            f"- **HTTP Download:** {loading.get('supports_http', False)}",
+            f"- **Startup Download:** {loading.get('startup_download', False)}",
+            f"- **Preload Capable:** {loading.get('preload_capable', False)}",
+        ])
+        if loading.get("notes", "TBD") != "TBD":
+            lines.append(f"- **Notes:** {loading['notes']}")
+        lines.append("")
+
+    # Quantization
+    quant = data.get("quantization", {})
+    if quant.get("supported", False):
+        lines.extend(["### Quantization Support", "",
+                       "| Method | Supported | Notes |",
+                       "|--------|-----------|-------|"])
+        for q in quant.get("methods", []):
+            lines.append(f"| {q.get('method', 'TBD')} | {q.get('supported', False)} | {q.get('notes', '')} |")
+        lines.append("")
+
+    # RHOAI serving
+    serving = data.get("rhoai_serving", {})
+    if serving.get("kserve_model_format", "TBD") != "TBD":
+        lines.extend([
+            "### RHOAI Serving Compatibility", "",
+            f"- **KServe Model Format:** {serving.get('kserve_model_format', 'TBD')}",
+            f"- **Serving Runtime Type:** {serving.get('serving_runtime_type', 'TBD')}",
+            f"- **Multi-Model Serving:** {serving.get('multi_model_serving', False)}",
+            f"- **ModelMesh Compatible:** {serving.get('model_mesh_compatible', False)}",
+        ])
+        if serving.get("notes", "TBD") != "TBD":
+            lines.append(f"- **Notes:** {serving['notes']}")
+        lines.append("")
+
+    # Detail
+    detail = data.get("model_ecosystem_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+_SECTION_FORMATTERS = {
+    "community_health": _format_community_health,
+    "license": _format_license,
+    "architecture": _format_architecture,
+    "performance": _format_performance,
+    "ubi_analysis": _format_ubi_analysis,
+    "operator_analysis": _format_operator_analysis,
+    "security_analysis": _format_security_analysis,
+    "hardware_analysis": _format_hardware_analysis,
+    "model_ecosystem": _format_model_ecosystem,
+}
+
+
+def _build_section_comment(project: str, findings: dict, section_keys: list[str]) -> str:
+    """Build a markdown comment from specific research sections."""
+    lines = [f"## SPIKE Research Findings: {project}", "", "---"]
+    for key in section_keys:
+        data = findings.get(key, {})
+        formatter = _SECTION_FORMATTERS.get(key)
+        if formatter:
+            lines.append("")
+            lines.extend(formatter(data))
+    lines.extend(["", "---", "", f"*Auto-generated by SPIKE-executor for {project}*"])
+    return "\n".join(lines)
+
+
+def _load_dotenv_file() -> tuple[str, str, str]:
+    """Parse JIRA_ variables from a .env file in the project root."""
+    dotenv_path = Path(".env")
+    if not dotenv_path.exists():
+        return "", "", ""
+    url = user = token = ""
+    for line in dotenv_path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip("\"'")
+        if key in ("JIRA_SERVER", "JIRA_URL"):
+            url = url or value
+        elif key in ("JIRA_USER", "JIRA_USERNAME"):
+            user = user or value
+        elif key in ("JIRA_TOKEN", "JIRA_API_TOKEN"):
+            token = token or value
+    return url, user, token
+
+
+def _load_jira_config() -> tuple[str, str, str]:
+    """Check ~/.config/jira/config and ~/.jira/credentials for Jira settings."""
+    for config_path in [
+        Path.home() / ".config" / "jira" / "config",
+        Path.home() / ".jira" / "credentials",
+    ]:
+        if not config_path.exists():
+            continue
+        url = user = token = ""
+        for line in config_path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or line.startswith("["):
+                continue
+            if "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip().lower()
+            value = value.strip().strip("\"'")
+            if key in ("server", "url"):
+                url = url or value
+            elif key in ("user", "username", "email"):
+                user = user or value
+            elif key in ("token", "api_token", "password"):
+                token = token or value
+        if url and user and token:
+            return url, user, token
+    return "", "", ""
+
+
+def _load_netrc_jira(jira_host: str = "") -> tuple[str, str, str]:
+    """Check ~/.netrc for Jira credentials matching the host."""
+    try:
+        nrc = netrc.netrc()
+    except (FileNotFoundError, netrc.NetrcParseError):
+        return "", "", ""
+    hosts_to_try = []
+    if jira_host:
+        hosts_to_try.append(jira_host)
+    hosts_to_try.extend(["issues.redhat.com", "jira.atlassian.com"])
+    for host in hosts_to_try:
+        auth = nrc.authenticators(host)
+        if auth:
+            login, _, password = auth
+            return f"https://{host}", login or "", password or ""
+    return "", "", ""
+
+
+def _save_to_dotenv(url: str, user: str, token: str) -> None:
+    """Write or update JIRA_ variables in a .env file."""
+    dotenv_path = Path(".env")
+    existing: dict[str, str] = {}
+    if dotenv_path.exists():
+        for line in dotenv_path.read_text().splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            k, _, v = stripped.partition("=")
+            existing[k.strip()] = v.strip()
+    existing["JIRA_SERVER"] = url
+    existing["JIRA_USER"] = user
+    existing["JIRA_TOKEN"] = token
+    lines = [f"{k}={v}" for k, v in existing.items()]
+    dotenv_path.write_text("\n".join(lines) + "\n")
+    typer.echo(f"Jira credentials saved to {dotenv_path}")
+
 
 def _jira_env() -> tuple[str, str, str]:
-    """Read Jira credentials from environment.
+    """Discover Jira credentials from multiple sources.
 
+    Search order: environment variables → .env file → config files → netrc.
     Prefers rfe-creator names (JIRA_SERVER, JIRA_USER, JIRA_TOKEN),
     falls back to legacy names (JIRA_URL, JIRA_USERNAME, JIRA_API_TOKEN).
     """
     url = os.environ.get("JIRA_SERVER") or os.environ.get("JIRA_URL", "")
     user = os.environ.get("JIRA_USER") or os.environ.get("JIRA_USERNAME", "")
     token = os.environ.get("JIRA_TOKEN") or os.environ.get("JIRA_API_TOKEN", "")
+    if url and user and token:
+        return url, user, token
+
+    dotenv_url, dotenv_user, dotenv_token = _load_dotenv_file()
+    url = url or dotenv_url
+    user = user or dotenv_user
+    token = token or dotenv_token
+    if url and user and token:
+        return url, user, token
+
+    config_url, config_user, config_token = _load_jira_config()
+    url = url or config_url
+    user = user or config_user
+    token = token or config_token
+    if url and user and token:
+        return url, user, token
+
+    parsed_host = urlparse(url).hostname if url else ""
+    netrc_url, netrc_user, netrc_token = _load_netrc_jira(parsed_host)
+    url = url or netrc_url
+    user = user or netrc_user
+    token = token or netrc_token
+
+    return url, user, token
+
+
+def _prompt_jira_credentials() -> tuple[str, str, str]:
+    """Interactively prompt for Jira credentials when none are found."""
+    typer.echo("\nJira credentials not found in environment, .env, config files, or netrc.")
+    if not typer.confirm("Would you like to enter Jira credentials now?", default=True):
+        return "", "", ""
+    url = typer.prompt("Jira server URL (e.g. https://issues.redhat.com)")
+    user = typer.prompt("Jira username (email)")
+    token = typer.prompt("Jira API token", hide_input=True)
+    if typer.confirm("Save credentials to .env for future use?", default=True):
+        _save_to_dotenv(url, user, token)
     return url, user, token
 
 
@@ -352,12 +941,15 @@ def sync_jira(
     """Step 4: Create Jira tickets and output structured artifact."""
     jira_url, jira_user, jira_token = _jira_env()
 
+    if not (jira_url and jira_user and jira_token):
+        jira_url, jira_user, jira_token = _prompt_jira_credentials()
+
     epics = _epics_for_jira(_build_epic_context(project))
-    payloads = build_jira_payloads(epics, jira_project)
+    payloads = build_jira_payloads(epics, jira_project, username=jira_user)
     typer.echo(f"[{project}] Syncing {len(payloads)} issues to Jira...")
 
     if not jira_url:
-        typer.echo("Warning: JIRA_SERVER not set. Payloads built but not submitted.", err=True)
+        typer.echo("Running in dry-run mode (no Jira credentials provided).", err=True)
         for p in payloads:
             typer.echo(f"  [DRY-RUN] {p['fields'].get('issuetype', {}).get('name', '?')}: {p['fields'].get('summary', '?')}")
 
@@ -381,6 +973,13 @@ def sync_jira(
 
     for t in tickets:
         typer.echo(f"  Created: {t['key']} — {t['summary']}")
+
+    for t in tickets:
+        key = t["key"]
+        if transition_issue(key, "In Progress", jira_url, jira_user, jira_token):
+            typer.echo(f"  Transitioned: {key} → In Progress")
+        else:
+            typer.echo(f"  Warning: Could not transition {key} to In Progress")
 
     typer.echo(f"[{project}] {len(results)} SPIKE issues synced. Say 'Start Research' to proceed")
 
@@ -435,11 +1034,12 @@ def _write_jira_artifact(
 
 @app.command()
 def research(project: str = typer.Argument(..., help="Project name")):
-    """Step 5a: Generate Research Findings scaffold (YAML + human-readable MD)."""
+    """Step 5a: Generate Research Findings scaffold (YAML + human-readable MD + research prompt)."""
+    community_url = f"https://github.com/{project}"
     context = {
         "project": project,
         "date": str(date.today()),
-        "community_url": f"https://github.com/{project}",
+        "community_url": community_url,
         "license_type": "TBD",
         "target_ubi_tier": "ubi9/ubi-minimal",
         "base_images": ["TBD"],
@@ -452,36 +1052,123 @@ def research(project: str = typer.Argument(..., help="Project name")):
     result = render_template("research_findings.yaml.j2", yaml_path, context)
     typer.echo(f"[{project}] Research findings YAML scaffold generated: {result}")
 
+    _detail_default = {"finding": "TBD", "evidence": [], "guidance": "TBD", "confidence": "low"}
     md_context = {
         "project": project,
         "date": str(date.today()),
-        "community_url": f"https://github.com/{project}",
+        "community_url": community_url,
         "community_health": {
-            "stars": "TBD", "forks": "TBD", "contributors": "TBD",
-            "open_issues": "TBD", "median_close_time": "TBD",
-            "health_assessment": "TBD",
+            "stars": "TBD", "forks": "TBD", "watchers": "TBD",
+            "contributors": "TBD", "open_issues": "TBD", "closed_issues": "TBD",
+            "median_issue_close_days": "TBD", "health_assessment": "TBD",
+            "governance_model": "TBD",
+            "steering_committee": {"exists": False, "members": [], "charter_url": "TBD"},
+            "maintainers": [{"name": "TBD", "github_handle": "TBD", "organization": "TBD", "role": "TBD"}],
+            "major_organizations": [{"name": "TBD", "contribution_type": "TBD", "evidence_url": "TBD"}],
+            "communication_channels": [{"platform": "TBD", "url": "TBD", "activity_level": "TBD"}],
+            "meeting_cadence": {"has_regular_meetings": False, "frequency": "TBD", "meeting_notes_url": "TBD", "calendar_url": "TBD"},
+            "release_cadence": {
+                "total_releases": "TBD", "latest_version": "TBD", "latest_release_date": "TBD",
+                "previous_version": "TBD", "previous_release_date": "TBD",
+                "avg_days_between_releases": "TBD", "release_cadence_assessment": "TBD",
+                "release_process": "TBD", "changelog_quality": "TBD",
+            },
+            "pr_review_practices": {
+                "required_reviewers": "TBD", "ci_checks_on_pr": [],
+                "merge_policy": "TBD", "avg_pr_review_time": "TBD", "pr_quality_assessment": "TBD",
+            },
+            "dependency_management": {"tool": "TBD", "auto_update_enabled": False, "pinned_versions": False},
+            "test_infrastructure": {
+                "ci_system": "TBD", "ci_config_url": "TBD", "test_frameworks": [],
+                "test_coverage_percentage": "TBD", "coverage_tool": "TBD", "coverage_report_url": "TBD",
+                "test_types_present": [], "test_execution_time": "TBD", "flaky_test_assessment": "TBD",
+                "critical_untested_areas": [{"function": "TBD", "file_path": "TBD", "why_critical_for_rhoai": "TBD"}],
+                "test_gaps_assessment": "TBD",
+            },
+            "documentation": {
+                "readme_quality": "TBD", "api_docs_present": False, "api_docs_url": "TBD",
+                "contributing_guide": False, "contributing_url": "TBD",
+                "architecture_docs": False, "architecture_docs_url": "TBD",
+            },
+            "health_detail": dict(_detail_default),
         },
-        "license": {"type": "TBD", "compatible": "TBD", "transitive_risks": "None identified"},
+        "license": {
+            "type": "TBD", "spdx_identifier": "TBD", "license_url": "TBD",
+            "compatible_with_redhat": "TBD", "transitive_risks": "None identified",
+            "export_control_risk": False,
+            "license_detail": dict(_detail_default),
+        },
         "architecture": {
-            "deployment_model": "TBD", "kserve_compatible": "TBD",
-            "container_requirements": "TBD", "notes": "TBD",
+            "kubernetes_native": "TBD", "deployment_model": "TBD",
+            "api_compatibility": "TBD", "container_architecture": "TBD",
+            "state_management": "TBD", "multi_tenancy": "TBD", "extension_points": "TBD",
+            "architecture_detail": dict(_detail_default),
+        },
+        "performance": {
+            "gpu_required": "TBD", "resource_profile": "TBD",
+            "benchmark_data": "TBD", "scalability_notes": "TBD",
+            "performance_detail": dict(_detail_default),
         },
         "ubi_analysis": {
             "target_ubi_tier": "ubi9/ubi-minimal", "package_gaps": "TBD",
-            "multi_arch": "TBD", "dockerfile_status": "TBD",
+            "multi_arch_feasible": "TBD", "dockerfile_complexity": "TBD",
+            "dockerfile_migration_steps": [{"step": 1, "action": "TBD", "details": "TBD"}],
+            "package_mapping": [{"apt_package": "TBD", "rpm_equivalent": "TBD", "available_in_ubi": False, "notes": "TBD"}],
+            "sample_dockerfile": "# TBD",
+            "image_size_estimate": {"base_ubi_minimal": "TBD", "with_python": "TBD", "with_dependencies": "TBD", "final_estimate": "TBD"},
+            "build_commands": ["TBD"],
+            "verification_commands": ["TBD"],
+            "known_blockers": [{"blocker": "TBD", "severity": "TBD", "workaround": "TBD"}],
+            "arch_analysis": {
+                "x86_64": {"feasible": False, "notes": "TBD", "tested": False},
+                "aarch64": {"feasible": False, "notes": "TBD", "tested": False},
+            },
+            "ubi_detail": dict(_detail_default),
+        },
+        "operator_analysis": {
+            "has_own_operator": "TBD", "dsc_mapping_strategy": "TBD",
+            "rbac_requirements": "TBD", "olm_packaging": "TBD",
+            "operator_detail": dict(_detail_default),
         },
         "security_analysis": {
-            "rootless_feasible": "TBD", "cve_result": "TBD",
-            "fips_compatible": "TBD", "airgap_safe": "TBD",
+            "rootless_feasible": "TBD", "known_cves": [], "fips_compatible": "TBD",
+            "airgap_ready": "TBD", "security_policy_present": "TBD",
+            "security_policy_url": "TBD", "sbom_available": "TBD",
+            "signed_releases": "TBD", "vulnerability_disclosure": "TBD",
+            "rootless_detail": dict(_detail_default), "cve_detail": dict(_detail_default),
+            "fips_detail": dict(_detail_default), "airgap_detail": dict(_detail_default),
         },
-        "hardware": {
-            "gpu_support": "TBD", "prometheus_metrics": "TBD",
-            "s3_storage": "TBD",
+        "hardware_analysis": {
+            "gpu_operator_compatible": "TBD", "prometheus_metrics": "TBD",
+            "s3_storage_support": "TBD",
+            "hardware_detail": dict(_detail_default),
+        },
+        "model_ecosystem": {
+            "supported_formats": [{"format": "TBD", "native_support": False, "notes": "TBD"}],
+            "model_categories": [{"category": "TBD", "supported": False, "notes": "TBD"}],
+            "compatible_models": [{"name": "TBD", "format": "TBD", "verified": False, "notes": "TBD"}],
+            "model_registries": [{"registry": "TBD", "integration_type": "TBD", "notes": "TBD"}],
+            "model_loading": {
+                "mechanism": "TBD", "supports_s3": False, "supports_pvc": False,
+                "supports_http": False, "startup_download": False, "preload_capable": False,
+                "notes": "TBD",
+            },
+            "quantization": {"supported": False, "methods": [{"method": "TBD", "supported": False, "notes": "TBD"}]},
+            "rhoai_serving": {
+                "kserve_model_format": "TBD", "serving_runtime_type": "TBD",
+                "multi_model_serving": False, "model_mesh_compatible": False, "notes": "TBD",
+            },
+            "model_ecosystem_detail": dict(_detail_default),
         },
     }
     md_path = f"{ARTIFACTS}/Research-Findings-{project}.md"
     render_template("research_findings.md.j2", md_path, md_context)
     typer.echo(f"[{project}] Research findings MD generated: {md_path}")
+
+    prompt_context = {"project": project, "community_url": community_url}
+    prompt_path = f"{ARTIFACTS}/Research-Prompt-{project}.md"
+    render_template("research_prompt.md.j2", prompt_path, prompt_context)
+    typer.echo(f"[{project}] Research prompt generated: {prompt_path}")
 
     typer.echo(f"Next step: AI or user fills in findings, then say 'Approve Research'")
 
@@ -490,7 +1177,7 @@ def research(project: str = typer.Argument(..., help="Project name")):
 
 @app.command()
 def update_jira_tickets(project: str = typer.Argument(..., help="Project name")):
-    """Step 5b: Push research findings to Jira ticket descriptions."""
+    """Step 5b: Push research findings as targeted comments to Jira tickets."""
     findings_path = f"{ARTIFACTS}/Research-Findings-{project}.yaml"
     links_path = f"{ARTIFACTS}/Jira-Links-{project}-spike.md"
 
@@ -503,9 +1190,12 @@ def update_jira_tickets(project: str = typer.Argument(..., help="Project name"))
 
     jira_url, jira_user, jira_token = _jira_env()
 
+    if not (jira_url and jira_user and jira_token):
+        jira_url, jira_user, jira_token = _prompt_jira_credentials()
+
     if not jira_url:
-        typer.echo("Warning: JIRA_SERVER not set. Research findings prepared but Jira tickets not updated.", err=True)
-        typer.echo(f"Next step: Set JIRA_SERVER env vars and re-run, or say 'Approve Research' to continue")
+        typer.echo("No Jira credentials provided. Research findings prepared but Jira tickets not updated.", err=True)
+        typer.echo(f"Next step: Say 'Approve Research' to continue without Jira update")
         return
 
     if not os.path.exists(links_path):
@@ -513,110 +1203,282 @@ def update_jira_tickets(project: str = typer.Argument(..., help="Project name"))
         typer.echo(f"Next step: Say 'Approve Research' to continue without Jira update")
         return
 
-    community = findings.get("community_health", {})
-    license_info = findings.get("license", {})
-    arch = findings.get("architecture", {})
-    perf = findings.get("performance", {})
-    ubi = findings.get("ubi_analysis", {})
-    operator = findings.get("operator_analysis", {})
-    sec = findings.get("security_analysis", {})
-    hw = findings.get("hardware_analysis", {})
+    ticket_info = parse_jira_links_with_summary(links_path)
 
-    summary_lines = [
-        f"## Research Findings: {project}",
-        "",
-        "---",
-        "",
-        "## Community Health",
-        "",
-        f"- **Repository:** {community.get('repository_url', 'TBD')}",
-        f"- **Stars:** {community.get('stars', 'TBD')}",
-        f"- **Forks:** {community.get('forks', 'TBD')}",
-        f"- **Contributors:** {community.get('contributors', 'TBD')}",
-        f"- **Monthly Commits:** {community.get('monthly_commits', 'TBD')}",
-        f"- **Open Issues:** {community.get('open_issues', 'TBD')}",
-        f"- **Issue Close Time (days):** {community.get('issue_close_time_days', 'TBD')}",
-        f"- **Last Release:** {community.get('last_release', 'TBD')}",
-        f"- **Health Assessment:** {community.get('health_assessment', 'TBD')}",
-        "",
-        "---",
-        "",
-        "## License",
-        "",
-        f"- **Type:** {license_info.get('type', 'TBD')}",
-        f"- **Compatible:** {license_info.get('compatible', 'TBD')}",
-        f"- **Notes:** {license_info.get('notes', 'TBD')}",
-        "",
-        "---",
-        "",
-        "## Architecture",
-        "",
-        f"- **Kubernetes Native:** {arch.get('kubernetes_native', 'TBD')}",
-        f"- **API Compatibility:** {arch.get('api_compatibility', 'TBD')}",
-        f"- **Deployment Model:** {arch.get('deployment_model', 'TBD')}",
-        f"- **Notes:** {arch.get('notes', 'TBD')}",
-        "",
-        "---",
-        "",
-        "## Performance",
-        "",
-        f"- **GPU Required:** {perf.get('gpu_required', 'TBD')}",
-        f"- **Resource Profile:** {perf.get('resource_profile', 'TBD')}",
-        f"- **Scalability Notes:** {perf.get('scalability_notes', 'TBD')}",
-        "",
-        "---",
-        "",
-        "## UBI Feasibility",
-        "",
-        f"- **Target Tier:** {ubi.get('target_ubi_tier', 'TBD')}",
-        f"- **Package Gaps:** {ubi.get('package_gaps', 'TBD')}",
-        f"- **Multi-Arch Feasible:** {ubi.get('multi_arch_feasible', 'TBD')}",
-        f"- **Dockerfile Complexity:** {ubi.get('dockerfile_complexity', 'TBD')}",
-        "",
-        "---",
-        "",
-        "## Operator Analysis",
-        "",
-        f"- **Has Own Operator:** {operator.get('has_own_operator', 'TBD')}",
-        f"- **DSC Mapping Strategy:** {operator.get('dsc_mapping_strategy', 'TBD')}",
-        f"- **RBAC Requirements:** {operator.get('rbac_requirements', 'TBD')}",
-        f"- **OLM Packaging:** {operator.get('olm_packaging', 'TBD')}",
-        "",
-        "---",
-        "",
-        "## Security",
-        "",
-        f"- **Rootless Feasible:** {sec.get('rootless_feasible', 'TBD')}",
-        f"- **Known CVEs:** {sec.get('known_cves', 'TBD')}",
-        f"- **FIPS Compatible:** {sec.get('fips_compatible', 'TBD')}",
-        f"- **Air-Gap Ready:** {sec.get('airgap_ready', 'TBD')}",
-        "",
-        "---",
-        "",
-        "## Hardware & MLOps",
-        "",
-        f"- **GPU Operator Compatible:** {hw.get('gpu_operator_compatible', 'TBD')}",
-        f"- **Prometheus Metrics:** {hw.get('prometheus_metrics', 'TBD')}",
-        f"- **S3 Storage Support:** {hw.get('s3_storage_support', 'TBD')}",
-    ]
-    description_update = "\n".join(summary_lines)
-
-    ticket_keys = parse_jira_links(links_path)
-
-    if not ticket_keys:
+    if not ticket_info:
         typer.echo(f"[{project}] No real Jira ticket keys found in {links_path} (may be dry-run).")
         typer.echo(f"Next step: Set JIRA_SERVER env vars, re-run sync-jira, then re-run update-jira-tickets")
         return
 
-    typer.echo(f"[{project}] Updating {len(ticket_keys)} Jira tickets with research findings...")
+    typer.echo(f"[{project}] Updating Jira tickets with targeted research findings...")
 
-    for key in ticket_keys:
-        update_jira_issue(key, {"description": description_update}, jira_url, jira_user, jira_token)
+    updated_count = 0
+    for ticket in ticket_info:
+        key = ticket["key"]
+        summary = ticket["summary"]
+        section_keys = _match_sections_for_summary(summary)
+
+        if not section_keys:
+            typer.echo(f"  Skipped: {key} ({summary}) — no matching research section")
+            continue
+
+        comment_md = _build_section_comment(project, findings, section_keys)
+        add_comment(key, comment_md, jira_url, jira_user, jira_token)
         add_labels(key, [SPIKE_LABELS["auto_updated"]], jira_url, jira_user, jira_token)
-        typer.echo(f"  Updated: {key}")
+        typer.echo(f"  Commented: {key} ({summary}) <- {', '.join(section_keys)}")
+        updated_count += 1
 
-    typer.echo(f"[{project}] {len(ticket_keys)} tickets updated with research findings")
+    transitioned_count = 0
+    for ticket in ticket_info:
+        key = ticket["key"]
+        if transition_issue(key, "Review", jira_url, jira_user, jira_token):
+            typer.echo(f"  Transitioned: {key} → Review")
+            transitioned_count += 1
+
+    typer.echo(f"[{project}] {updated_count} tickets updated, {transitioned_count} transitioned to Review")
     typer.echo(f"Next step: Say 'Approve Research' to continue")
+
+
+# ── Step 5c: Validate Research ────────────────────────────────────
+
+def _collect_urls_from_dict(d: dict | list, urls: list[str] | None = None) -> list[str]:
+    """Recursively collect all URL strings from a nested dict/list."""
+    if urls is None:
+        urls = []
+    if isinstance(d, dict):
+        for k, v in d.items():
+            if k == "evidence" and isinstance(v, list):
+                urls.extend(u for u in v if isinstance(u, str) and u.startswith("http"))
+            elif isinstance(v, str) and v.startswith("http"):
+                urls.append(v)
+            elif isinstance(v, (dict, list)):
+                _collect_urls_from_dict(v, urls)
+    elif isinstance(d, list):
+        for item in d:
+            if isinstance(item, str) and item.startswith("http"):
+                urls.append(item)
+            elif isinstance(item, (dict, list)):
+                _collect_urls_from_dict(item, urls)
+    return urls
+
+
+def _count_tbd(d: dict | list, total: int = 0, tbd: int = 0) -> tuple[int, int]:
+    """Count total string values and how many are 'TBD'."""
+    if isinstance(d, dict):
+        for v in d.values():
+            if isinstance(v, str):
+                total += 1
+                if v == "TBD":
+                    tbd += 1
+            elif isinstance(v, (dict, list)):
+                total, tbd = _count_tbd(v, total, tbd)
+    elif isinstance(d, list):
+        for item in d:
+            if isinstance(item, str):
+                total += 1
+                if item == "TBD":
+                    tbd += 1
+            elif isinstance(item, (dict, list)):
+                total, tbd = _count_tbd(item, total, tbd)
+    return total, tbd
+
+
+@app.command()
+def validate_research(project: str = typer.Argument(..., help="Project name")):
+    """Validate research findings for hallucination indicators."""
+    findings_path = f"{ARTIFACTS}/Research-Findings-{project}.yaml"
+    if not os.path.exists(findings_path):
+        typer.echo(f"Error: {findings_path} not found.", err=True)
+        raise typer.Exit(code=1)
+
+    with open(findings_path) as f:
+        findings = yaml.safe_load(f) or {}
+
+    report_lines = [
+        f"# Research Validation Report: {project}",
+        f"**Date:** {date.today()}",
+        "",
+        "---",
+        "",
+    ]
+    issues_found = 0
+
+    # 1. URL reachability
+    report_lines.append("## 1. URL Reachability")
+    report_lines.append("")
+    urls = list(set(_collect_urls_from_dict(findings)))
+    unreachable = []
+    for url in urls:
+        try:
+            resp = requests.head(url, timeout=10, allow_redirects=True)
+            if resp.status_code >= 400:
+                unreachable.append((url, f"HTTP {resp.status_code}"))
+        except requests.RequestException as e:
+            unreachable.append((url, str(e)[:80]))
+    if unreachable:
+        report_lines.append(f"**WARN:** {len(unreachable)} of {len(urls)} URLs unreachable:")
+        for url, reason in unreachable:
+            report_lines.append(f"- {url} — {reason}")
+        issues_found += len(unreachable)
+    else:
+        report_lines.append(f"**PASS:** All {len(urls)} URLs reachable.")
+    report_lines.append("")
+
+    # 2. Evidence-backed claims
+    report_lines.append("## 2. Evidence-Backed Claims")
+    report_lines.append("")
+    detail_keys = [k for k in findings if k.endswith("_detail")] + [
+        f"{section}.{k}"
+        for section in findings
+        if isinstance(findings.get(section), dict)
+        for k in findings[section]
+        if k.endswith("_detail")
+    ]
+    missing_evidence = []
+    for section_name, section_data in findings.items():
+        if not isinstance(section_data, dict):
+            continue
+        for key, value in section_data.items():
+            if not key.endswith("_detail") or not isinstance(value, dict):
+                continue
+            if value.get("confidence") == "high" and not value.get("evidence"):
+                missing_evidence.append(f"{section_name}.{key}")
+    if missing_evidence:
+        report_lines.append(f"**WARN:** {len(missing_evidence)} high-confidence claims with no evidence:")
+        for item in missing_evidence:
+            report_lines.append(f"- {item}")
+        issues_found += len(missing_evidence)
+    else:
+        report_lines.append("**PASS:** All high-confidence claims have evidence URLs.")
+    report_lines.append("")
+
+    # 3. TBD audit
+    report_lines.append("## 3. TBD Audit")
+    report_lines.append("")
+    total_fields, tbd_count = _count_tbd(findings)
+    if total_fields > 0:
+        pct = (tbd_count / total_fields) * 100
+        status = "WARN" if pct > 10 else "PASS"
+        report_lines.append(f"**{status}:** {tbd_count} of {total_fields} string fields ({pct:.1f}%) still 'TBD'.")
+        if pct > 10:
+            issues_found += 1
+    else:
+        report_lines.append("**PASS:** No string fields found.")
+    report_lines.append("")
+
+    # 4. GitHub metrics cross-reference
+    report_lines.append("## 4. GitHub Metrics Cross-Reference")
+    report_lines.append("")
+    community = findings.get("community_health", {})
+    repo_url = community.get("repository_url", "")
+    if repo_url and "github.com" in repo_url:
+        parts = repo_url.rstrip("/").split("/")
+        if len(parts) >= 2:
+            owner_repo = f"{parts[-2]}/{parts[-1]}"
+            try:
+                api_resp = requests.get(
+                    f"https://api.github.com/repos/{owner_repo}",
+                    timeout=10,
+                    headers={"Accept": "application/vnd.github.v3+json"},
+                )
+                if api_resp.status_code == 200:
+                    gh_data = api_resp.json()
+                    checks = [
+                        ("stars", community.get("stars", 0), gh_data.get("stargazers_count", 0)),
+                        ("forks", community.get("forks", 0), gh_data.get("forks_count", 0)),
+                        ("open_issues", community.get("open_issues", 0), gh_data.get("open_issues_count", 0)),
+                    ]
+                    discrepancies = []
+                    for metric, research_val, gh_val in checks:
+                        try:
+                            r_val = int(str(research_val).replace(",", "").replace("~", ""))
+                            if gh_val > 0 and abs(r_val - gh_val) / gh_val > 0.2:
+                                discrepancies.append(f"{metric}: research={r_val}, GitHub={gh_val}")
+                        except (ValueError, TypeError):
+                            pass
+                    if discrepancies:
+                        report_lines.append(f"**WARN:** {len(discrepancies)} metric discrepancies (>20% deviation):")
+                        for d in discrepancies:
+                            report_lines.append(f"- {d}")
+                        issues_found += len(discrepancies)
+                    else:
+                        report_lines.append("**PASS:** GitHub metrics within 20% tolerance.")
+                else:
+                    report_lines.append(f"**SKIP:** GitHub API returned {api_resp.status_code}.")
+            except requests.RequestException as e:
+                report_lines.append(f"**SKIP:** Could not reach GitHub API: {e}")
+        else:
+            report_lines.append("**SKIP:** Could not parse owner/repo from URL.")
+    else:
+        report_lines.append("**SKIP:** No GitHub repository URL found in findings.")
+    report_lines.append("")
+
+    # 5. SPDX license validation
+    report_lines.append("## 5. Format Validation")
+    report_lines.append("")
+    license_data = findings.get("license", {})
+    spdx = license_data.get("spdx_identifier", "TBD")
+    known_spdx = {
+        "Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause",
+        "GPL-2.0-only", "GPL-3.0-only", "LGPL-2.1-only", "LGPL-3.0-only",
+        "AGPL-3.0-only", "MPL-2.0", "ISC", "Unlicense", "SSPL-1.0",
+    }
+    if spdx != "TBD" and spdx not in known_spdx:
+        report_lines.append(f"**WARN:** SPDX identifier '{spdx}' not in common SPDX list.")
+        issues_found += 1
+    elif spdx == "TBD":
+        report_lines.append("**WARN:** SPDX identifier still TBD.")
+        issues_found += 1
+    else:
+        report_lines.append(f"**PASS:** SPDX identifier '{spdx}' is valid.")
+    report_lines.append("")
+
+    # Summary
+    report_lines.extend([
+        "---",
+        "",
+        "## Summary",
+        "",
+        f"**Total issues found:** {issues_found}",
+        f"**Verdict:** {'PASS — no significant issues' if issues_found == 0 else 'REVIEW NEEDED — see issues above'}",
+    ])
+
+    _ensure_artifacts()
+    report_path = f"{ARTIFACTS}/Research-Validation-{project}.md"
+    Path(report_path).write_text("\n".join(report_lines) + "\n")
+    typer.echo(f"[{project}] Validation report: {report_path}")
+    typer.echo(f"[{project}] Issues found: {issues_found}")
+    if issues_found > 0:
+        typer.echo("Review and fix flagged issues before proceeding.")
+    else:
+        typer.echo("All validation checks passed.")
+
+
+# ── Step 5d: Extract UBI Dockerfile ──────────────────────────────
+
+@app.command()
+def extract_ubi_dockerfile(project: str = typer.Argument(..., help="Project name")):
+    """Extract sample UBI Dockerfile from research findings for test suite use."""
+    findings_path = f"{ARTIFACTS}/Research-Findings-{project}.yaml"
+    if not os.path.exists(findings_path):
+        typer.echo(f"Error: {findings_path} not found.", err=True)
+        raise typer.Exit(code=1)
+
+    with open(findings_path) as f:
+        findings = yaml.safe_load(f) or {}
+
+    ubi = findings.get("ubi_analysis", {})
+    sample_df = ubi.get("sample_dockerfile", "")
+
+    if not sample_df or "TBD" in sample_df[:30]:
+        typer.echo(f"[{project}] No sample Dockerfile found in research findings. Skipping extraction.")
+        return
+
+    _ensure_artifacts()
+    dockerfile_path = f"{ARTIFACTS}/Dockerfile.ubi-{project}"
+    Path(dockerfile_path).write_text(sample_df)
+    typer.echo(f"[{project}] UBI Dockerfile extracted: {dockerfile_path}")
+    typer.echo(f"This Dockerfile will be used by the test suite for project-specific image builds.")
 
 
 # ── Step 6 ─────────────────────────────────────────────────────────
@@ -650,7 +1512,15 @@ def generate_test_suite(project: str = typer.Argument(..., help="Project name"))
         raise typer.Exit(code=1)
 
     phase2 = parse_plan_phase2(plan_path)
-    script_path = generate_test_script(phase2, project, ARTIFACTS)
+
+    ubi_dockerfile = f"{ARTIFACTS}/Dockerfile.ubi-{project}"
+    dockerfile_path = ubi_dockerfile if os.path.exists(ubi_dockerfile) else None
+    if dockerfile_path:
+        typer.echo(f"[{project}] Using project-specific UBI Dockerfile: {dockerfile_path}")
+    else:
+        typer.echo(f"[{project}] No project UBI Dockerfile found, using default ubi9/ubi-minimal")
+
+    script_path = generate_test_script(phase2, project, ARTIFACTS, ubi_dockerfile_path=dockerfile_path)
     typer.echo(f"[{project}] Test suite generated: {script_path}")
     typer.echo(f"Next step: Ensure 'oc login' is active, then say 'Start Execution'")
 

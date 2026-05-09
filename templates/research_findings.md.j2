@@ -5,49 +5,495 @@
 
 ---
 
-## Community Health
+## 1. Community Health
+
+### Basic Metrics
 
 | Metric | Value |
 |--------|-------|
 | Stars | {{ community_health.stars | default("TBD") }} |
 | Forks | {{ community_health.forks | default("TBD") }} |
+| Watchers | {{ community_health.watchers | default("TBD") }} |
 | Contributors | {{ community_health.contributors | default("TBD") }} |
 | Open Issues | {{ community_health.open_issues | default("TBD") }} |
-| Median Issue Close Time | {{ community_health.median_close_time | default("TBD") }} |
+| Closed Issues | {{ community_health.closed_issues | default("TBD") }} |
+| Median Issue Close Time (days) | {{ community_health.median_issue_close_days | default("TBD") }} |
 | **Health Assessment** | **{{ community_health.health_assessment | default("TBD") }}** |
 
-## License
+### Governance & Leadership
+
+- **Governance Model:** {{ community_health.governance_model | default("TBD") }}
+{% if community_health.steering_committee is defined and community_health.steering_committee.exists %}
+- **Steering Committee:** Yes ([Charter]({{ community_health.steering_committee.charter_url | default("TBD") }}))
+{% for member in community_health.steering_committee.members | default([]) %}
+  - {{ member.name }} ({{ member.org }}) — {{ member.role }}
+{% endfor %}
+{% else %}
+- **Steering Committee:** No formal committee identified
+{% endif %}
+
+#### Maintainers
+
+| Name | GitHub | Organization | Role |
+|------|--------|-------------|------|
+{% for m in community_health.maintainers | default([]) %}
+| {{ m.name | default("TBD") }} | {{ m.github_handle | default("TBD") }} | {{ m.organization | default("TBD") }} | {{ m.role | default("TBD") }} |
+{% endfor %}
+
+#### Major Contributing Organizations
+
+| Organization | Contribution Type | Evidence |
+|-------------|-------------------|----------|
+{% for org in community_health.major_organizations | default([]) %}
+| {{ org.name | default("TBD") }} | {{ org.contribution_type | default("TBD") }} | [Link]({{ org.evidence_url | default("TBD") }}) |
+{% endfor %}
+
+### Community Engagement
+
+#### Communication Channels
+
+| Platform | URL | Activity Level |
+|----------|-----|---------------|
+{% for ch in community_health.communication_channels | default([]) %}
+| {{ ch.platform | default("TBD") }} | [Link]({{ ch.url | default("TBD") }}) | {{ ch.activity_level | default("TBD") }} |
+{% endfor %}
+
+#### Meeting Cadence
+
+- **Regular Meetings:** {{ community_health.meeting_cadence.has_regular_meetings | default(false) }}
+- **Frequency:** {{ community_health.meeting_cadence.frequency | default("TBD") }}
+{% if community_health.meeting_cadence.meeting_notes_url is defined and community_health.meeting_cadence.meeting_notes_url != "TBD" %}
+- **Meeting Notes:** [Link]({{ community_health.meeting_cadence.meeting_notes_url }})
+{% endif %}
+
+### Release Health
+
+| Metric | Value |
+|--------|-------|
+| Total Releases | {{ community_health.release_cadence.total_releases | default("TBD") }} |
+| Latest Version | {{ community_health.release_cadence.latest_version | default("TBD") }} |
+| Latest Release Date | {{ community_health.release_cadence.latest_release_date | default("TBD") }} |
+| Previous Version | {{ community_health.release_cadence.previous_version | default("TBD") }} |
+| Avg Days Between Releases | {{ community_health.release_cadence.avg_days_between_releases | default("TBD") }} |
+| **Release Cadence Assessment** | **{{ community_health.release_cadence.release_cadence_assessment | default("TBD") }}** |
+| Release Process | {{ community_health.release_cadence.release_process | default("TBD") }} |
+| Changelog Quality | {{ community_health.release_cadence.changelog_quality | default("TBD") }} |
+
+### PR & Code Quality
+
+| Metric | Value |
+|--------|-------|
+| Required Reviewers | {{ community_health.pr_review_practices.required_reviewers | default("TBD") }} |
+| CI Checks on PR | {{ community_health.pr_review_practices.ci_checks_on_pr | default([]) | join(", ") }} |
+| Merge Policy | {{ community_health.pr_review_practices.merge_policy | default("TBD") }} |
+| Avg PR Review Time | {{ community_health.pr_review_practices.avg_pr_review_time | default("TBD") }} |
+| **PR Quality Assessment** | **{{ community_health.pr_review_practices.pr_quality_assessment | default("TBD") }}** |
+
+- **Dependency Management Tool:** {{ community_health.dependency_management.tool | default("TBD") }}
+- **Auto-Update Enabled:** {{ community_health.dependency_management.auto_update_enabled | default(false) }}
+
+### Test Infrastructure & Coverage
+
+| Metric | Value |
+|--------|-------|
+| CI System | {{ community_health.test_infrastructure.ci_system | default("TBD") }} |
+| Test Frameworks | {{ community_health.test_infrastructure.test_frameworks | default([]) | join(", ") }} |
+| Test Coverage | {{ community_health.test_infrastructure.test_coverage_percentage | default("TBD") }}% |
+| Coverage Tool | {{ community_health.test_infrastructure.coverage_tool | default("TBD") }} |
+| Test Types Present | {{ community_health.test_infrastructure.test_types_present | default([]) | join(", ") }} |
+| Test Execution Time | {{ community_health.test_infrastructure.test_execution_time | default("TBD") }} |
+| Flaky Tests | {{ community_health.test_infrastructure.flaky_test_assessment | default("TBD") }} |
+| **Test Gaps Assessment** | **{{ community_health.test_infrastructure.test_gaps_assessment | default("TBD") }}** |
+
+{% if community_health.test_infrastructure.ci_config_url is defined and community_health.test_infrastructure.ci_config_url != "TBD" %}
+- **CI Config:** [Link]({{ community_health.test_infrastructure.ci_config_url }})
+{% endif %}
+
+#### Critical Untested Areas (RHOAI Impact)
+
+| Function/Module | File Path | Why Critical for RHOAI |
+|----------------|-----------|----------------------|
+{% for area in community_health.test_infrastructure.critical_untested_areas | default([]) %}
+| {{ area.function | default("TBD") }} | {{ area.file_path | default("TBD") }} | {{ area.why_critical_for_rhoai | default("TBD") }} |
+{% endfor %}
+
+### Documentation Quality
+
+- **README Quality:** {{ community_health.documentation.readme_quality | default("TBD") }}
+- **API Documentation:** {{ community_health.documentation.api_docs_present | default(false) }}{% if community_health.documentation.api_docs_url is defined and community_health.documentation.api_docs_url != "TBD" %} ([Link]({{ community_health.documentation.api_docs_url }})){% endif %}
+
+- **Contributing Guide:** {{ community_health.documentation.contributing_guide | default(false) }}{% if community_health.documentation.contributing_url is defined and community_health.documentation.contributing_url != "TBD" %} ([Link]({{ community_health.documentation.contributing_url }})){% endif %}
+
+- **Architecture Docs:** {{ community_health.documentation.architecture_docs | default(false) }}{% if community_health.documentation.architecture_docs_url is defined and community_health.documentation.architecture_docs_url != "TBD" %} ([Link]({{ community_health.documentation.architecture_docs_url }})){% endif %}
+
+{% if community_health.health_detail is defined and community_health.health_detail.finding is defined and community_health.health_detail.finding != "TBD" %}
+### Community Health Analysis
+
+- **Finding:** {{ community_health.health_detail.finding }}
+- **Confidence:** {{ community_health.health_detail.confidence | default("low") }}
+- **Guidance:** {{ community_health.health_detail.guidance | default("TBD") }}
+{% for url in community_health.health_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 2. License
 
 - **Type:** {{ license.type | default("TBD") }}
-- **Compatible with Red Hat Distribution:** {{ license.compatible | default("TBD") }}
+- **SPDX Identifier:** {{ license.spdx_identifier | default("TBD") }}
+{% if license.license_url is defined and license.license_url != "TBD" %}
+- **License URL:** [{{ license.license_url }}]({{ license.license_url }})
+{% endif %}
+- **Compatible with Red Hat Distribution:** {{ license.compatible_with_redhat | default("TBD") }}
 - **Transitive Dependency Risks:** {{ license.transitive_risks | default("None identified") }}
+- **Export Control Risk:** {{ license.export_control_risk | default(false) }}
 
-## Architecture
+{% if license.license_detail is defined and license.license_detail.finding is defined and license.license_detail.finding != "TBD" %}
+### License Analysis
 
+- **Finding:** {{ license.license_detail.finding }}
+- **Confidence:** {{ license.license_detail.confidence | default("low") }}
+- **Guidance:** {{ license.license_detail.guidance | default("TBD") }}
+{% for url in license.license_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 3. Architecture
+
+- **Kubernetes Native:** {{ architecture.kubernetes_native | default("TBD") }}
 - **Deployment Model:** {{ architecture.deployment_model | default("TBD") }}
-- **API Compatibility (KServe V2):** {{ architecture.kserve_compatible | default("TBD") }}
-- **Container Runtime Requirements:** {{ architecture.container_requirements | default("TBD") }}
-- **Notes:** {{ architecture.notes | default("TBD") }}
+- **API Compatibility (KServe):** {{ architecture.api_compatibility | default("TBD") }}
+- **Container Architecture:** {{ architecture.container_architecture | default("TBD") }}
+- **State Management:** {{ architecture.state_management | default("TBD") }}
+- **Multi-Tenancy:** {{ architecture.multi_tenancy | default("TBD") }}
+- **Extension Points:** {{ architecture.extension_points | default("TBD") }}
 
-## UBI Analysis
+{% if architecture.architecture_detail is defined and architecture.architecture_detail.finding is defined and architecture.architecture_detail.finding != "TBD" %}
+### Architecture Analysis
+
+- **Finding:** {{ architecture.architecture_detail.finding }}
+- **Confidence:** {{ architecture.architecture_detail.confidence | default("low") }}
+- **Guidance:** {{ architecture.architecture_detail.guidance | default("TBD") }}
+{% for url in architecture.architecture_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 4. Performance
+
+- **GPU Required:** {{ performance.gpu_required | default("TBD") }}
+- **Resource Profile:** {{ performance.resource_profile | default("TBD") }}
+- **Benchmark Data:** {{ performance.benchmark_data | default("TBD") }}
+- **Scalability Notes:** {{ performance.scalability_notes | default("TBD") }}
+
+{% if performance.performance_detail is defined and performance.performance_detail.finding is defined and performance.performance_detail.finding != "TBD" %}
+### Performance Analysis
+
+- **Finding:** {{ performance.performance_detail.finding }}
+- **Confidence:** {{ performance.performance_detail.confidence | default("low") }}
+- **Guidance:** {{ performance.performance_detail.guidance | default("TBD") }}
+{% for url in performance.performance_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 5. UBI Feasibility
 
 - **Target UBI Tier:** {{ ubi_analysis.target_ubi_tier | default("ubi9/ubi-minimal") }}
 - **Package Gaps:** {{ ubi_analysis.package_gaps | default("TBD") }}
-- **Multi-Architecture:** {{ ubi_analysis.multi_arch | default("TBD") }}
-- **Dockerfile Build Status:** {{ ubi_analysis.dockerfile_status | default("TBD") }}
+- **Multi-Architecture Feasible:** {{ ubi_analysis.multi_arch_feasible | default("TBD") }}
+- **Dockerfile Complexity:** {{ ubi_analysis.dockerfile_complexity | default("TBD") }}
 
-## Security Analysis
+{% if ubi_analysis.dockerfile_migration_steps is defined and ubi_analysis.dockerfile_migration_steps | length > 0 and ubi_analysis.dockerfile_migration_steps[0].action is defined and ubi_analysis.dockerfile_migration_steps[0].action != "TBD" %}
+### Dockerfile Migration Steps
 
-- **Rootless Feasible:** {{ security_analysis.rootless_feasible | default("TBD") }}
-- **CVE Scan Result:** {{ security_analysis.cve_result | default("TBD") }}
-- **FIPS Compatible:** {{ security_analysis.fips_compatible | default("TBD") }}
-- **Air-Gap Safe:** {{ security_analysis.airgap_safe | default("TBD") }}
+{% for step in ubi_analysis.dockerfile_migration_steps %}
+**Step {{ step.step }}:** {{ step.action }}
+{{ step.details }}
 
-## Hardware & MLOps
+{% endfor %}
+{% endif %}
 
-- **GPU Support:** {{ hardware.gpu_support | default("TBD") }}
-- **Prometheus Metrics:** {{ hardware.prometheus_metrics | default("TBD") }}
-- **S3 Storage:** {{ hardware.s3_storage | default("TBD") }}
+{% if ubi_analysis.package_mapping is defined and ubi_analysis.package_mapping | length > 0 and ubi_analysis.package_mapping[0].apt_package is defined and ubi_analysis.package_mapping[0].apt_package != "TBD" %}
+### Package Mapping (Upstream to UBI)
+
+| Upstream Package | RPM Equivalent | Available in UBI | Notes |
+|-----------------|----------------|------------------|-------|
+{% for pkg in ubi_analysis.package_mapping %}
+| {{ pkg.apt_package | default("TBD") }} | {{ pkg.rpm_equivalent | default("TBD") }} | {{ pkg.available_in_ubi | default(false) }} | {{ pkg.notes | default("") }} |
+{% endfor %}
+{% endif %}
+
+{% if ubi_analysis.sample_dockerfile is defined and ubi_analysis.sample_dockerfile | trim != "" and "TBD" not in ubi_analysis.sample_dockerfile[:30] %}
+### Sample UBI Dockerfile
+
+```dockerfile
+{{ ubi_analysis.sample_dockerfile }}
+```
+{% endif %}
+
+{% if ubi_analysis.image_size_estimate is defined and ubi_analysis.image_size_estimate.final_estimate is defined and ubi_analysis.image_size_estimate.final_estimate != "TBD" %}
+### Image Size Estimates
+
+| Layer | Size |
+|-------|------|
+| Base (ubi-minimal) | {{ ubi_analysis.image_size_estimate.base_ubi_minimal | default("TBD") }} |
+| + Python | {{ ubi_analysis.image_size_estimate.with_python | default("TBD") }} |
+| + Dependencies | {{ ubi_analysis.image_size_estimate.with_dependencies | default("TBD") }} |
+| **Final Estimate** | **{{ ubi_analysis.image_size_estimate.final_estimate }}** |
+{% endif %}
+
+{% if ubi_analysis.build_commands is defined and ubi_analysis.build_commands | length > 0 and ubi_analysis.build_commands[0] != "TBD" %}
+### Build & Verification Commands
+
+**Build:**
+{% for cmd in ubi_analysis.build_commands %}
+```bash
+{{ cmd }}
+```
+{% endfor %}
+
+{% if ubi_analysis.verification_commands is defined and ubi_analysis.verification_commands | length > 0 and ubi_analysis.verification_commands[0] != "TBD" %}
+**Verification:**
+{% for cmd in ubi_analysis.verification_commands %}
+```bash
+{{ cmd }}
+```
+{% endfor %}
+{% endif %}
+{% endif %}
+
+{% if ubi_analysis.known_blockers is defined and ubi_analysis.known_blockers | length > 0 and ubi_analysis.known_blockers[0].blocker is defined and ubi_analysis.known_blockers[0].blocker != "TBD" %}
+### Known Blockers
+
+{% for b in ubi_analysis.known_blockers %}
+- **{{ b.blocker }}** ({{ b.severity | default("unknown") }}): {{ b.workaround | default("No workaround identified") }}
+{% endfor %}
+{% endif %}
+
+{% if ubi_analysis.arch_analysis is defined %}
+### Per-Architecture Analysis
+
+| Architecture | Feasible | Tested | Notes |
+|-------------|----------|--------|-------|
+| x86_64 | {{ ubi_analysis.arch_analysis.x86_64.feasible | default(false) }} | {{ ubi_analysis.arch_analysis.x86_64.tested | default(false) }} | {{ ubi_analysis.arch_analysis.x86_64.notes | default("TBD") }} |
+| aarch64 | {{ ubi_analysis.arch_analysis.aarch64.feasible | default(false) }} | {{ ubi_analysis.arch_analysis.aarch64.tested | default(false) }} | {{ ubi_analysis.arch_analysis.aarch64.notes | default("TBD") }} |
+{% endif %}
+
+{% if ubi_analysis.ubi_detail is defined and ubi_analysis.ubi_detail.finding is defined and ubi_analysis.ubi_detail.finding != "TBD" %}
+### UBI Analysis
+
+- **Finding:** {{ ubi_analysis.ubi_detail.finding }}
+- **Confidence:** {{ ubi_analysis.ubi_detail.confidence | default("low") }}
+- **Guidance:** {{ ubi_analysis.ubi_detail.guidance | default("TBD") }}
+{% for url in ubi_analysis.ubi_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 6. Operator Integration
+
+- **Has Own Operator:** {{ operator_analysis.has_own_operator | default("TBD") }}
+- **DSC Mapping Strategy:** {{ operator_analysis.dsc_mapping_strategy | default("TBD") }}
+- **RBAC Requirements:** {{ operator_analysis.rbac_requirements | default("TBD") }}
+- **OLM Packaging:** {{ operator_analysis.olm_packaging | default("TBD") }}
+
+{% if operator_analysis.operator_detail is defined and operator_analysis.operator_detail.finding is defined and operator_analysis.operator_detail.finding != "TBD" %}
+### Operator Analysis
+
+- **Finding:** {{ operator_analysis.operator_detail.finding }}
+- **Confidence:** {{ operator_analysis.operator_detail.confidence | default("low") }}
+- **Guidance:** {{ operator_analysis.operator_detail.guidance | default("TBD") }}
+{% for url in operator_analysis.operator_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 7. Security Analysis
+
+| Check | Status |
+|-------|--------|
+| Rootless Feasible | {{ security_analysis.rootless_feasible | default("TBD") }} |
+| Known CVEs | {{ security_analysis.known_cves | default([]) | length }} found |
+| FIPS Compatible | {{ security_analysis.fips_compatible | default("TBD") }} |
+| Air-Gap Ready | {{ security_analysis.airgap_ready | default("TBD") }} |
+| Security Policy Present | {{ security_analysis.security_policy_present | default("TBD") }} |
+| SBOM Available | {{ security_analysis.sbom_available | default("TBD") }} |
+| Signed Releases | {{ security_analysis.signed_releases | default("TBD") }} |
+| Vulnerability Disclosure | {{ security_analysis.vulnerability_disclosure | default("TBD") }} |
+
+{% if security_analysis.security_policy_url is defined and security_analysis.security_policy_url != "TBD" %}
+- **Security Policy:** [Link]({{ security_analysis.security_policy_url }})
+{% endif %}
+
+{% if security_analysis.rootless_detail is defined and security_analysis.rootless_detail.finding is defined and security_analysis.rootless_detail.finding != "TBD" %}
+### Rootless Execution
+
+- **Finding:** {{ security_analysis.rootless_detail.finding }}
+- **Confidence:** {{ security_analysis.rootless_detail.confidence | default("low") }}
+- **Guidance:** {{ security_analysis.rootless_detail.guidance | default("TBD") }}
+{% for url in security_analysis.rootless_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+{% if security_analysis.cve_detail is defined and security_analysis.cve_detail.finding is defined and security_analysis.cve_detail.finding != "TBD" %}
+### CVE Analysis
+
+- **Finding:** {{ security_analysis.cve_detail.finding }}
+- **Confidence:** {{ security_analysis.cve_detail.confidence | default("low") }}
+- **Guidance:** {{ security_analysis.cve_detail.guidance | default("TBD") }}
+{% for url in security_analysis.cve_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+{% if security_analysis.fips_detail is defined and security_analysis.fips_detail.finding is defined and security_analysis.fips_detail.finding != "TBD" %}
+### FIPS Compliance
+
+- **Finding:** {{ security_analysis.fips_detail.finding }}
+- **Confidence:** {{ security_analysis.fips_detail.confidence | default("low") }}
+- **Guidance:** {{ security_analysis.fips_detail.guidance | default("TBD") }}
+{% for url in security_analysis.fips_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+{% if security_analysis.airgap_detail is defined and security_analysis.airgap_detail.finding is defined and security_analysis.airgap_detail.finding != "TBD" %}
+### Air-Gap Readiness
+
+- **Finding:** {{ security_analysis.airgap_detail.finding }}
+- **Confidence:** {{ security_analysis.airgap_detail.confidence | default("low") }}
+- **Guidance:** {{ security_analysis.airgap_detail.guidance | default("TBD") }}
+{% for url in security_analysis.airgap_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 8. Hardware & MLOps
+
+- **GPU Operator Compatible:** {{ hardware_analysis.gpu_operator_compatible | default("TBD") }}
+- **Prometheus Metrics:** {{ hardware_analysis.prometheus_metrics | default("TBD") }}
+- **S3 Storage Support:** {{ hardware_analysis.s3_storage_support | default("TBD") }}
+
+{% if hardware_analysis.hardware_detail is defined and hardware_analysis.hardware_detail.finding is defined and hardware_analysis.hardware_detail.finding != "TBD" %}
+### Hardware & MLOps Analysis
+
+- **Finding:** {{ hardware_analysis.hardware_detail.finding }}
+- **Confidence:** {{ hardware_analysis.hardware_detail.confidence | default("low") }}
+- **Guidance:** {{ hardware_analysis.hardware_detail.guidance | default("TBD") }}
+{% for url in hardware_analysis.hardware_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+
+---
+
+## 9. Model Ecosystem
+
+{% if model_ecosystem is defined %}
+### Supported Model Formats
+
+| Format | Native Support | Notes |
+|--------|---------------|-------|
+{% for fmt in model_ecosystem.supported_formats | default([]) %}
+| {{ fmt.format | default("TBD") }} | {{ fmt.native_support | default(false) }} | {{ fmt.notes | default("") }} |
+{% endfor %}
+
+### Model Categories
+
+| Category | Supported | Notes |
+|----------|-----------|-------|
+{% for cat in model_ecosystem.model_categories | default([]) %}
+| {{ cat.category | default("TBD") }} | {{ cat.supported | default(false) }} | {{ cat.notes | default("") }} |
+{% endfor %}
+
+{% if model_ecosystem.compatible_models is defined and model_ecosystem.compatible_models | length > 0 and model_ecosystem.compatible_models[0].name is defined and model_ecosystem.compatible_models[0].name != "TBD" %}
+### Compatible Open-Source Models
+
+| Model | Format | Verified | Notes |
+|-------|--------|----------|-------|
+{% for model in model_ecosystem.compatible_models %}
+| {{ model.name | default("TBD") }} | {{ model.format | default("TBD") }} | {{ model.verified | default(false) }} | {{ model.notes | default("") }} |
+{% endfor %}
+{% endif %}
+
+### Model Registry Integration
+
+| Registry | Integration Type | Notes |
+|----------|-----------------|-------|
+{% for reg in model_ecosystem.model_registries | default([]) %}
+| {{ reg.registry | default("TBD") }} | {{ reg.integration_type | default("TBD") }} | {{ reg.notes | default("") }} |
+{% endfor %}
+
+### Model Loading
+
+| Capability | Status |
+|-----------|--------|
+| Loading Mechanism | {{ model_ecosystem.model_loading.mechanism | default("TBD") }} |
+| S3 Support | {{ model_ecosystem.model_loading.supports_s3 | default(false) }} |
+| PVC Support | {{ model_ecosystem.model_loading.supports_pvc | default(false) }} |
+| HTTP Download | {{ model_ecosystem.model_loading.supports_http | default(false) }} |
+| Startup Download | {{ model_ecosystem.model_loading.startup_download | default(false) }} |
+| Preload Capable | {{ model_ecosystem.model_loading.preload_capable | default(false) }} |
+
+{% if model_ecosystem.model_loading.notes is defined and model_ecosystem.model_loading.notes != "TBD" %}
+{{ model_ecosystem.model_loading.notes }}
+{% endif %}
+
+### Quantization Support
+
+{% if model_ecosystem.quantization.supported | default(false) %}
+| Method | Supported | Notes |
+|--------|-----------|-------|
+{% for q in model_ecosystem.quantization.methods | default([]) %}
+| {{ q.method | default("TBD") }} | {{ q.supported | default(false) }} | {{ q.notes | default("") }} |
+{% endfor %}
+{% else %}
+Quantization is not supported by this project.
+{% endif %}
+
+### RHOAI Serving Compatibility
+
+| Property | Value |
+|----------|-------|
+| KServe Model Format | {{ model_ecosystem.rhoai_serving.kserve_model_format | default("TBD") }} |
+| Serving Runtime Type | {{ model_ecosystem.rhoai_serving.serving_runtime_type | default("TBD") }} |
+| Multi-Model Serving | {{ model_ecosystem.rhoai_serving.multi_model_serving | default(false) }} |
+| ModelMesh Compatible | {{ model_ecosystem.rhoai_serving.model_mesh_compatible | default(false) }} |
+
+{% if model_ecosystem.rhoai_serving.notes is defined and model_ecosystem.rhoai_serving.notes != "TBD" %}
+{{ model_ecosystem.rhoai_serving.notes }}
+{% endif %}
+
+{% if model_ecosystem.model_ecosystem_detail is defined and model_ecosystem.model_ecosystem_detail.finding is defined and model_ecosystem.model_ecosystem_detail.finding != "TBD" %}
+### Model Ecosystem Analysis
+
+- **Finding:** {{ model_ecosystem.model_ecosystem_detail.finding }}
+- **Confidence:** {{ model_ecosystem.model_ecosystem_detail.confidence | default("low") }}
+- **Guidance:** {{ model_ecosystem.model_ecosystem_detail.guidance | default("TBD") }}
+{% for url in model_ecosystem.model_ecosystem_detail.evidence | default([]) %}
+- **Source:** [{{ url }}]({{ url }})
+{% endfor %}
+{% endif %}
+{% else %}
+*Model ecosystem analysis not yet completed.*
+{% endif %}
 
 ---
 

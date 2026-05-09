@@ -4,27 +4,145 @@
 project: {{ project }}
 date: {{ date }}
 
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 1: COMMUNITY HEALTH
+# ══════════════════════════════════════════════════════════════════════
+
 community_health:
+  # --- Basic Metrics ---
   repository_url: {{ community_url | default("TBD") }}
   stars: 0
   forks: 0
+  watchers: 0
   contributors: 0
-  monthly_commits: 0
   open_issues: 0
-  issue_close_time_days: 0
-  last_release: "TBD"
-  health_assessment: "TBD"
+  closed_issues: 0
+  median_issue_close_days: 0
+
+  # --- Governance & Leadership ---
+  governance_model: "TBD"  # BDFL / Committee / Foundation / Corporate-led
+  steering_committee:
+    exists: false
+    members: []  # [{name: "", org: "", role: ""}]
+    charter_url: "TBD"
+  maintainers:
+    - name: "TBD"
+      github_handle: "TBD"
+      organization: "TBD"
+      role: "TBD"  # Lead maintainer / Maintainer / Reviewer
+  major_organizations:
+    - name: "TBD"
+      contribution_type: "TBD"  # Code / Funding / Infrastructure / Governance
+      evidence_url: "TBD"
+
+  # --- Community Engagement ---
+  communication_channels:
+    - platform: "TBD"  # Slack / Discord / Mailing list / Forum / IRC
+      url: "TBD"
+      activity_level: "TBD"  # Active / Moderate / Low / Inactive
+  meeting_cadence:
+    has_regular_meetings: false
+    frequency: "TBD"  # Weekly / Biweekly / Monthly / Ad-hoc
+    meeting_notes_url: "TBD"
+    calendar_url: "TBD"
+
+  # --- Release Health ---
+  release_cadence:
+    total_releases: 0
+    latest_version: "TBD"
+    latest_release_date: "TBD"
+    previous_version: "TBD"
+    previous_release_date: "TBD"
+    avg_days_between_releases: 0
+    release_cadence_assessment: "TBD"  # Regular / Irregular / Stale
+    release_process: "TBD"  # Tag-based / Branch-based / Rolling
+    changelog_quality: "TBD"  # Comprehensive / Adequate / Minimal / None
+
+  # --- PR & Code Quality ---
+  pr_review_practices:
+    required_reviewers: 0
+    ci_checks_on_pr: []  # List of CI checks (lint, test, build, security scan, etc.)
+    merge_policy: "TBD"  # Squash / Merge commit / Rebase
+    avg_pr_review_time: "TBD"
+    pr_quality_assessment: "TBD"  # Rigorous / Adequate / Lax
+  dependency_management:
+    tool: "TBD"  # Dependabot / Renovate / Manual / None
+    auto_update_enabled: false
+    pinned_versions: false
+
+  # --- Test Infrastructure & Coverage ---
+  test_infrastructure:
+    ci_system: "TBD"  # GitHub Actions / Jenkins / CircleCI / etc.
+    ci_config_url: "TBD"
+    test_frameworks: []  # pytest, unittest, go test, jest, etc.
+    test_coverage_percentage: 0
+    coverage_tool: "TBD"  # codecov / coveralls / built-in
+    coverage_report_url: "TBD"
+    test_types_present: []  # unit / integration / e2e / performance / fuzz
+    test_execution_time: "TBD"
+    flaky_test_assessment: "TBD"  # None observed / Occasional / Frequent
+    critical_untested_areas:
+      - function: "TBD"
+        file_path: "TBD"
+        why_critical_for_rhoai: "TBD"
+    test_gaps_assessment: "TBD"  # Comprehensive / Adequate / Gaps / Critical-Gaps
+
+  # --- Documentation Quality ---
+  documentation:
+    readme_quality: "TBD"  # Comprehensive / Adequate / Minimal
+    api_docs_present: false
+    api_docs_url: "TBD"
+    contributing_guide: false
+    contributing_url: "TBD"
+    architecture_docs: false
+    architecture_docs_url: "TBD"
+
+  health_assessment: "TBD"  # Healthy / At-Risk / Declining
+  health_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"  # high / medium / low
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 2: LICENSE
+# ══════════════════════════════════════════════════════════════════════
 
 license:
   type: {{ license_type | default("TBD") }}
-  compatible: false
-  notes: "TBD"
+  spdx_identifier: "TBD"
+  license_url: "TBD"
+  compatible_with_redhat: false
+  transitive_risks: "TBD"
+  export_control_risk: false
+  license_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 3: ARCHITECTURE
+# ══════════════════════════════════════════════════════════════════════
 
 architecture:
   kubernetes_native: false
-  api_compatibility: "TBD"
-  deployment_model: "TBD"
+  api_compatibility: "TBD"  # KServe V2 / V1 / Custom / None
+  deployment_model: "TBD"  # Deployment / StatefulSet / DaemonSet / Operator-managed
+  container_architecture: "TBD"  # Single container / Multi-container / Sidecar
+  state_management: "TBD"  # Stateless / Stateful with PVC / External state store
+  multi_tenancy: "TBD"  # Namespace-isolated / Cluster-scoped / Not supported
+  extension_points: "TBD"  # Plugin system / Webhook / API extension / None
   notes: "TBD"
+  architecture_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 4: CAPABILITIES & PERFORMANCE
+# ══════════════════════════════════════════════════════════════════════
 
 capabilities:
 {% for cap in capabilities | default(["TBD"]) %}
@@ -33,8 +151,18 @@ capabilities:
 
 performance:
   gpu_required: {{ gpu_required | default("true") }}
-  resource_profile: "TBD"
+  resource_profile: "TBD"  # CPU/memory/GPU requirements
+  benchmark_data: "TBD"
   scalability_notes: "TBD"
+  performance_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 5: UBI ANALYSIS
+# ══════════════════════════════════════════════════════════════════════
 
 ubi_analysis:
   current_base_images:
@@ -44,23 +172,185 @@ ubi_analysis:
   target_ubi_tier: {{ target_ubi_tier | default("ubi9/ubi-minimal") }}
   package_gaps: []
   multi_arch_feasible: false
-  dockerfile_complexity: "TBD"
+  dockerfile_complexity: "TBD"  # Simple / Moderate / Complex / Requires-rewrite
+
+  # --- Dockerfile Migration ---
+  dockerfile_migration_steps:
+    - step: 1
+      action: "TBD"
+      details: "TBD"
+
+  # --- Package Mapping (upstream apt/apk to UBI RPM) ---
+  package_mapping:
+    - apt_package: "TBD"
+      rpm_equivalent: "TBD"
+      available_in_ubi: false
+      notes: "TBD"
+
+  # --- Sample UBI Dockerfile ---
+  sample_dockerfile: |
+    # TBD — complete buildable UBI Dockerfile will be generated during research
+
+  # --- Image Size Estimates ---
+  image_size_estimate:
+    base_ubi_minimal: "TBD"
+    with_python: "TBD"
+    with_dependencies: "TBD"
+    final_estimate: "TBD"
+
+  # --- Build & Verification Commands ---
+  build_commands:
+    - "TBD"
+  verification_commands:
+    - "TBD"
+
+  # --- Known Blockers ---
+  known_blockers:
+    - blocker: "TBD"
+      severity: "TBD"  # critical / high / medium / low
+      workaround: "TBD"
+
+  # --- Per-Architecture Analysis ---
+  arch_analysis:
+    x86_64:
+      feasible: false
+      notes: "TBD"
+      tested: false
+    aarch64:
+      feasible: false
+      notes: "TBD"
+      tested: false
+
+  ubi_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 6: OPERATOR ANALYSIS
+# ══════════════════════════════════════════════════════════════════════
 
 operator_analysis:
   has_own_operator: false
   dsc_mapping_strategy: "TBD"
   rbac_requirements: "TBD"
   olm_packaging: "TBD"
+  operator_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 7: SECURITY ANALYSIS
+# ══════════════════════════════════════════════════════════════════════
 
 security_analysis:
   rootless_feasible: false
   known_cves: []
   fips_compatible: false
   airgap_ready: false
+  security_policy_present: false
+  security_policy_url: "TBD"
+  sbom_available: false
+  signed_releases: false
+  vulnerability_disclosure: "TBD"  # Responsible / Ad-hoc / None
   notes: "TBD"
+  rootless_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+  cve_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+  fips_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+  airgap_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 8: HARDWARE & MLOPS
+# ══════════════════════════════════════════════════════════════════════
 
 hardware_analysis:
   gpu_operator_compatible: false
   prometheus_metrics: false
   s3_storage_support: false
   notes: "TBD"
+  hardware_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 9: MODEL ECOSYSTEM
+# ══════════════════════════════════════════════════════════════════════
+
+model_ecosystem:
+  # --- Supported Model Formats ---
+  supported_formats:
+    - format: "TBD"  # ONNX / SafeTensors / GGUF / PyTorch (.pt/.bin) / TensorFlow SavedModel / etc.
+      native_support: false
+      notes: "TBD"
+
+  # --- Model Categories ---
+  model_categories:
+    - category: "TBD"  # LLM / Vision / Tabular / TimeSeries / Multimodal / Embedding / Audio / Reinforcement Learning
+      supported: false
+      notes: "TBD"
+
+  # --- Open-Source Model Compatibility ---
+  compatible_models:
+    - name: "TBD"  # e.g., Llama 3, Mistral 7B, BERT, GPT-NeoX, Stable Diffusion
+      format: "TBD"
+      verified: false
+      notes: "TBD"
+
+  # --- Model Registry Integration ---
+  model_registries:
+    - registry: "TBD"  # HuggingFace Hub / MLflow / KServe ModelMesh / Custom / None
+      integration_type: "TBD"  # Native / Plugin / Manual / Not supported
+      notes: "TBD"
+
+  # --- Model Loading Mechanism ---
+  model_loading:
+    mechanism: "TBD"  # Local filesystem / S3 / HTTP download / Registry API / Git LFS
+    supports_s3: false
+    supports_pvc: false
+    supports_http: false
+    startup_download: false  # Does the model download at container startup?
+    preload_capable: false  # Can models be baked into the image?
+    notes: "TBD"
+
+  # --- Quantization Support ---
+  quantization:
+    supported: false
+    methods:
+      - method: "TBD"  # GPTQ / AWQ / bitsandbytes / GGML / int8 / int4 / fp16 / bf16
+        supported: false
+        notes: "TBD"
+
+  # --- RHOAI Serving Compatibility ---
+  rhoai_serving:
+    kserve_model_format: "TBD"  # The modelFormat name for KServe ServingRuntime
+    serving_runtime_type: "TBD"  # Custom / Existing (OpenVINO, Caikit, vLLM, etc.)
+    multi_model_serving: false  # Can serve multiple models in one instance
+    model_mesh_compatible: false
+    notes: "TBD"
+
+  model_ecosystem_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"

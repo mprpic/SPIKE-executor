@@ -14,6 +14,9 @@ artifacts/
   Jira-Links-<project>-spike.md        # Created SPIKE Jira ticket keys/URLs
   Research-Findings-<project>.yaml     # Structured research findings (AI enrichment)
   Research-Findings-<project>.md       # Human-readable research findings report
+  Research-Prompt-<project>.md         # Structured LLM research prompt for AI enrichment
+  Research-Validation-<project>.md     # Hallucination detection validation report
+  Dockerfile.ubi-<project>             # Project-specific UBI Dockerfile (extracted from research)
   Test-Plan-<project>.md               # Human-readable test plan (4 suites, 14 checks)
   test_suite_<project>.py              # Generated pytest test suite
   Test-Results-<project>.yaml          # Per-check pass/fail results
@@ -31,7 +34,9 @@ spike-executor generate-plan <project>          # Step 2: 3-phase SPIKE plan
 spike-executor preview-jira <project>           # Step 3: Jira structure preview
 spike-executor sync-jira <project>              # Step 4: Create SPIKE Jira tickets + links
 spike-executor research <project>               # Step 5a: Research findings scaffold (YAML + MD)
-spike-executor update-jira-tickets <project>    # Step 5b: Push findings to Jira
+spike-executor validate-research <project>      # Step 5a-validate: Hallucination detection
+spike-executor extract-ubi-dockerfile <project> # Step 5a-extract: Extract UBI Dockerfile for tests
+spike-executor update-jira-tickets <project>    # Step 5b: Add targeted research comments to Jira
 spike-executor generate-test-plan-cmd <project> # Step 6a: Human-readable test plan
 spike-executor generate-test-suite <project>    # Step 6b: Pytest test suite
 spike-executor run-tests <project>              # Step 7a: Execute pytest suite
@@ -89,7 +94,7 @@ Security critical failure gate: if ANY security check scores 0, the decision can
 - `test_generator.py`: Phase 2 parser + pytest test suite generator
 - `test_executor.py`: Runs pytest suites, parses JUnit XML results
 - `scorer.py`: Rubric-based scoring (0-3) with security gate + GO/PIVOT/NO-GO bands
-- `jira_sync.py`: Markdown parser + Jira REST API sync (retry, labels, issue update)
+- `jira_sync.py`: Markdown parser + Jira REST API sync (retry, labels, comments, issue update)
 - `state.py`: Workflow state persistence (.spike-state-<project>.json)
 - `cli.py`: Typer CLI with 9-step workflow commands
 
@@ -101,8 +106,9 @@ Security critical failure gate: if ANY security check scores 0, the decision can
 - `jira_links.md.j2`: Structured Jira ticket links table
 - `jira_preview.md.j2`: Jira structure preview with counts
 - `jira_breakdown.md.j2`: EPIC/TASK markdown for Jira sync
-- `research_findings.yaml.j2`: Research findings YAML scaffold
-- `research_findings.md.j2`: Human-readable research findings report
+- `research_findings.yaml.j2`: Research findings YAML scaffold (comprehensive multi-layered structure)
+- `research_findings.md.j2`: Human-readable research findings report (renders all detail fields)
+- `research_prompt.md.j2`: Structured LLM research prompt (research brief for AI enrichment)
 - `test_suites.md.j2`: Human-readable test plan
 - `test_results.md.j2`: Test results report
 - `feasibility_report.md.j2`: Rubric-based feasibility report with per-check breakdown

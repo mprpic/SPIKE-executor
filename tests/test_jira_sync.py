@@ -6,11 +6,15 @@ import pytest
 from spike_executor.jira_sync import (
     parse_breakdown,
     parse_jira_links,
+    parse_jira_links_with_summary,
     build_jira_payloads,
     create_jira_epics,
     update_jira_issue,
+    add_comment,
     add_labels,
     remove_labels,
+    get_transitions,
+    transition_issue,
     markdown_to_adf,
     _api_call_with_retry,
     SPIKE_LABELS,
@@ -588,3 +592,214 @@ class TestMarkdownToAdf:
         first_item_text = bl["content"][0]["content"][0]["content"]
         assert first_item_text[0] == {"type": "text", "text": "Stars:", "marks": [{"type": "strong"}]}
         assert first_item_text[1] == {"type": "text", "text": " 10000"}
+
+
+class TestAddComment:
+    @patch("spike_executor.jira_sync.requests.post")
+    def test_success(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.status_code = 201
+        mock_response.json.return_value = {"id": "12345", "self": "https://jira.example.com/rest/api/3/issue/PROJ-1/comment/12345"}
+        mock_response.raise_for_status = MagicMock()
+        mock_post.return_value = mock_response
+
+        result = add_comment(
+            "PROJ-1", "## Research\n\n- Finding 1", "https://jira.example.com", "user", "token",
+        )
+        assert result["id"] == "12345"
+        mock_post.assert_called_once()
+        url = mock_post.call_args.args[0]
+        assert url == "https://jira.example.com/rest/api/3/issue/PROJ-1/comment"
+
+    @patch("spike_executor.jira_sync.requests.post")
+    def test_comment_body_is_adf(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.status_code = 201
+        mock_response.json.return_value = {"id": "1"}
+        mock_response.raise_for_status = MagicMock()
+        mock_post.return_value = mock_response
+
+        add_comment("PROJ-1", "Hello world", "https://jira.example.com", "user", "token")
+        posted = mock_post.call_args.kwargs["json"]
+        assert posted["body"]["type"] == "doc"
+        assert posted["body"]["version"] == 1
+
+    def test_missing_url_raises(self):
+        with pytest.raises(ValueError, match="jira_url"):
+            add_comment("PROJ-1", "text", "", "user", "token")
+
+    def test_missing_key_raises(self):
+        with pytest.raises(ValueError, match="issue_key"):
+            add_comment("", "text", "https://jira.example.com", "user", "token")
+
+    def test_empty_comment_raises(self):
+        with pytest.raises(ValueError, match="comment_markdown"):
+            add_comment("PROJ-1", "", "https://jira.example.com", "user", "token")
+
+    def test_whitespace_only_comment_raises(self):
+        with pytest.raises(ValueError, match="comment_markdown"):
+            add_comment("PROJ-1", "   \n\n  ", "https://jira.example.com", "user", "token")
+
+
+class TestParseJiraLinksWithSummary:
+    def test_extracts_keys_and_summaries(self, tmp_path):
+        f = tmp_path / "links.md"
+        f.write_text(SAMPLE_JIRA_LINKS)
+        result = parse_jira_links_with_summary(str(f))
+        assert len(result) == 3
+        assert result[0]["key"] == "PROJ-1"
+        assert result[0]["type"] == "Epic"
+        assert result[0]["summary"] == "Community Assessment"
+        assert result[1]["key"] == "PROJ-2"
+        assert result[1]["summary"] == "Community health audit"
+        assert result[2]["key"] == "PROJ-3"
+        assert result[2]["summary"] == "Architecture review"
+
+    def test_skips_dry_run(self, tmp_path):
+        f = tmp_path / "links.md"
+        f.write_text(SAMPLE_DRY_RUN_LINKS)
+        result = parse_jira_links_with_summary(str(f))
+        assert result == []
+
+    def test_empty_file(self, tmp_path):
+        f = tmp_path / "empty.md"
+        f.write_text("")
+        result = parse_jira_links_with_summary(str(f))
+        assert result == []
+
+    def test_mixed_keys_filters_dry_run(self, tmp_path):
+        mixed = SAMPLE_JIRA_LINKS + (
+            "| 4 | DRY-RUN-1 | Task | Dry run task | "
+            "[DRY-RUN-1](https://jira.example.com/browse/DRY-RUN-1) |\n"
+        )
+        f = tmp_path / "links.md"
+        f.write_text(mixed)
+        result = parse_jira_links_with_summary(str(f))
+        assert len(result) == 3
+        assert all(r["key"].startswith("PROJ-") for r in result)
+
+
+class TestGetTransitions:
+    @patch("spike_executor.jira_sync.requests.get")
+    def test_success(self, mock_get):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "transitions": [
+                {"id": "11", "to": {"name": "In Progress"}},
+                {"id": "21", "to": {"name": "Review"}},
+                {"id": "31", "name": "Done"},
+            ]
+        }
+        mock_response.raise_for_status = MagicMock()
+        mock_get.return_value = mock_response
+
+        result = get_transitions("PROJ-1", "https://jira.example.com", "user", "token")
+        assert len(result) == 3
+        assert result[0] == {"id": "11", "name": "In Progress"}
+        assert result[1] == {"id": "21", "name": "Review"}
+        assert result[2] == {"id": "31", "name": "Done"}
+
+    def test_missing_url_raises(self):
+        with pytest.raises(ValueError, match="jira_url"):
+            get_transitions("PROJ-1", "", "user", "token")
+
+    def test_missing_key_raises(self):
+        with pytest.raises(ValueError, match="issue_key"):
+            get_transitions("", "https://jira.example.com", "user", "token")
+
+
+class TestTransitionIssue:
+    @patch("spike_executor.jira_sync.requests.post")
+    @patch("spike_executor.jira_sync.requests.get")
+    def test_success(self, mock_get, mock_post):
+        get_resp = MagicMock()
+        get_resp.status_code = 200
+        get_resp.json.return_value = {
+            "transitions": [
+                {"id": "11", "to": {"name": "In Progress"}},
+                {"id": "21", "to": {"name": "Review"}},
+            ]
+        }
+        get_resp.raise_for_status = MagicMock()
+        mock_get.return_value = get_resp
+
+        post_resp = MagicMock()
+        post_resp.status_code = 204
+        post_resp.raise_for_status = MagicMock()
+        mock_post.return_value = post_resp
+
+        result = transition_issue("PROJ-1", "In Progress", "https://jira.example.com", "user", "token")
+        assert result is True
+        posted = mock_post.call_args.kwargs["json"]
+        assert posted == {"transition": {"id": "11"}}
+
+    @patch("spike_executor.jira_sync.requests.post")
+    @patch("spike_executor.jira_sync.requests.get")
+    def test_case_insensitive(self, mock_get, mock_post):
+        get_resp = MagicMock()
+        get_resp.status_code = 200
+        get_resp.json.return_value = {
+            "transitions": [{"id": "21", "to": {"name": "Review"}}]
+        }
+        get_resp.raise_for_status = MagicMock()
+        mock_get.return_value = get_resp
+
+        post_resp = MagicMock()
+        post_resp.status_code = 204
+        post_resp.raise_for_status = MagicMock()
+        mock_post.return_value = post_resp
+
+        result = transition_issue("PROJ-1", "review", "https://jira.example.com", "user", "token")
+        assert result is True
+
+    @patch("spike_executor.jira_sync.requests.get")
+    def test_no_matching_transition_returns_false(self, mock_get):
+        get_resp = MagicMock()
+        get_resp.status_code = 200
+        get_resp.json.return_value = {
+            "transitions": [{"id": "11", "to": {"name": "In Progress"}}]
+        }
+        get_resp.raise_for_status = MagicMock()
+        mock_get.return_value = get_resp
+
+        result = transition_issue("PROJ-1", "Review", "https://jira.example.com", "user", "token")
+        assert result is False
+
+    def test_missing_url_raises(self):
+        with pytest.raises(ValueError, match="jira_url"):
+            transition_issue("PROJ-1", "Review", "", "user", "token")
+
+    def test_missing_key_raises(self):
+        with pytest.raises(ValueError, match="issue_key"):
+            transition_issue("", "Review", "https://jira.example.com", "user", "token")
+
+    def test_missing_status_raises(self):
+        with pytest.raises(ValueError, match="target_status"):
+            transition_issue("PROJ-1", "", "https://jira.example.com", "user", "token")
+
+
+class TestBuildJiraPayloadsReporterAssignee:
+    def test_sets_reporter_and_assignee_when_username_provided(self):
+        epics = [{"name": "E1", "description": "", "labels": [], "tasks": [
+            {"name": "S1", "description": "", "labels": []},
+        ]}]
+        payloads = build_jira_payloads(epics, "MYPROJ", username="jdoe@example.com")
+        for payload in payloads:
+            fields = payload["fields"]
+            assert fields["reporter"] == {"name": "jdoe@example.com"}
+            assert fields["assignee"] == {"name": "jdoe@example.com"}
+
+    def test_no_reporter_assignee_without_username(self):
+        epics = [{"name": "E1", "description": "", "labels": [], "tasks": []}]
+        payloads = build_jira_payloads(epics, "MYPROJ")
+        fields = payloads[0]["fields"]
+        assert "reporter" not in fields
+        assert "assignee" not in fields
+
+    def test_empty_username_no_reporter_assignee(self):
+        epics = [{"name": "E1", "description": "", "labels": [], "tasks": []}]
+        payloads = build_jira_payloads(epics, "MYPROJ", username="")
+        fields = payloads[0]["fields"]
+        assert "reporter" not in fields
+        assert "assignee" not in fields

@@ -189,3 +189,40 @@ class TestGenerateTestPlan:
         assert "Suite 2: Operator Integration" in content
         assert "Suite 3: Security" in content
         assert "Suite 4: Hardware" in content
+
+
+class TestProjectSpecificUbiImage:
+    def test_uses_default_image_without_dockerfile(self, tmp_path):
+        phase2 = {"ubi": ["item1"], "operator": [], "security": [], "hardware": []}
+        path = generate_test_script(phase2, "myproj", str(tmp_path))
+        content = path.read_text()
+        assert "UBI_DOCKERFILE = None" in content
+        assert 'PROJECT_IMAGE = DEFAULT_IMAGE' in content
+        assert "def build_project_image" not in content
+
+    def test_uses_project_image_with_dockerfile(self, tmp_path):
+        dockerfile = tmp_path / "Dockerfile.ubi-myproj"
+        dockerfile.write_text("FROM registry.access.redhat.com/ubi9/ubi-minimal\n")
+        phase2 = {"ubi": ["item1"], "operator": [], "security": [], "hardware": []}
+        path = generate_test_script(phase2, "myproj", str(tmp_path), ubi_dockerfile_path=str(dockerfile))
+        content = path.read_text()
+        assert f'UBI_DOCKERFILE = "{dockerfile}"' in content
+        assert 'PROJECT_IMAGE = "spike-myproj-ubi:test"' in content
+        assert "def build_project_image" in content
+
+    def test_generated_code_is_valid_python_with_dockerfile(self, tmp_path):
+        dockerfile = tmp_path / "Dockerfile.ubi-myproj"
+        dockerfile.write_text("FROM registry.access.redhat.com/ubi9/ubi-minimal\n")
+        phase2 = {"ubi": [], "operator": [], "security": [], "hardware": []}
+        path = generate_test_script(phase2, "myproj", str(tmp_path), ubi_dockerfile_path=str(dockerfile))
+        content = path.read_text()
+        compile(content, str(path), "exec")
+
+    def test_project_image_used_in_checks(self, tmp_path):
+        dockerfile = tmp_path / "Dockerfile.ubi-myproj"
+        dockerfile.write_text("FROM registry.access.redhat.com/ubi9/ubi-minimal\n")
+        phase2 = {"ubi": ["item1"], "operator": [], "security": ["item1"], "hardware": ["item1"]}
+        path = generate_test_script(phase2, "myproj", str(tmp_path), ubi_dockerfile_path=str(dockerfile))
+        content = path.read_text()
+        assert "PROJECT_IMAGE" in content
+        assert "DEFAULT_IMAGE" in content

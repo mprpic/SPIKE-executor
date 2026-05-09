@@ -273,6 +273,7 @@ def build_jira_payloads(
     epics: list[dict],
     project_key: str,
     priority: str = "Normal",
+    username: str = "",
 ) -> list[dict]:
     """Build Jira REST API JSON payloads from parsed epic/task data.
 
@@ -281,37 +282,51 @@ def build_jira_payloads(
     ``spike-executor-spike`` labels for identification.
     Each payload has a ``_meta`` key (stripped before POST) indicating
     its type and parent epic index for hierarchy linking.
+
+    When *username* is provided, it is set as both reporter and assignee
+    on every issue using the Jira Server ``name`` field format.
     """
     auto_labels = [SPIKE_LABELS["auto_created"], SPIKE_LABELS["spike"]]
+    user_fields: dict = {}
+    if username:
+        user_fields = {
+            "reporter": {"name": username},
+            "assignee": {"name": username},
+        }
+
     payloads: list[dict] = []
     epic_index = 0
 
     for epic in epics:
         labels = list(set(epic.get("labels", []) + auto_labels))
+        fields = {
+            "project": {"key": project_key},
+            "issuetype": {"name": "Epic"},
+            "summary": epic["name"],
+            "description": epic.get("description", ""),
+            "labels": labels,
+            "priority": {"name": priority},
+            **user_fields,
+        }
         payloads.append({
             "_meta": {"type": "epic", "epic_index": epic_index},
-            "fields": {
-                "project": {"key": project_key},
-                "issuetype": {"name": "Epic"},
-                "summary": epic["name"],
-                "description": epic.get("description", ""),
-                "labels": labels,
-                "priority": {"name": priority},
-            }
+            "fields": fields,
         })
 
         for task in epic.get("tasks", []):
             task_labels = list(set(task.get("labels", []) + auto_labels))
+            task_fields = {
+                "project": {"key": project_key},
+                "issuetype": {"name": "Story"},
+                "summary": task["name"],
+                "description": task.get("description", ""),
+                "labels": task_labels,
+                "priority": {"name": priority},
+                **user_fields,
+            }
             payloads.append({
                 "_meta": {"type": "story", "epic_index": epic_index},
-                "fields": {
-                    "project": {"key": project_key},
-                    "issuetype": {"name": "Story"},
-                    "summary": task["name"],
-                    "description": task.get("description", ""),
-                    "labels": task_labels,
-                    "priority": {"name": priority},
-                }
+                "fields": task_fields,
             })
 
         epic_index += 1
@@ -402,3 +417,144 @@ def update_jira_issue(
     )
     response.raise_for_status()
     return {"key": issue_key, "status": "updated"}
+
+
+def add_comment(
+    issue_key: str,
+    comment_markdown: str,
+    jira_url: str,
+    username: str,
+    token: str,
+) -> dict:
+    """Add a comment to an existing Jira issue.
+
+    Converts markdown to ADF and posts via the Jira REST API v3 comment
+    endpoint. Returns the created comment JSON (contains ``id``, ``self``, etc.).
+    """
+    if not jira_url:
+        raise ValueError("jira_url is required but was empty")
+    if not issue_key:
+        raise ValueError("issue_key is required but was empty")
+    if not comment_markdown or not comment_markdown.strip():
+        raise ValueError("comment_markdown is required but was empty")
+
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/3/issue/{issue_key}/comment"
+    body_adf = markdown_to_adf(comment_markdown)
+    payload = {"body": body_adf}
+
+    response = _api_call_with_retry(
+        "post",
+        endpoint,
+        json=payload,
+        auth=(username, token),
+        headers={"Content-Type": "application/json"},
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def get_transitions(
+    issue_key: str,
+    jira_url: str,
+    username: str,
+    token: str,
+) -> list[dict]:
+    """Get available transitions for a Jira issue.
+
+    Returns a list of dicts with ``id`` and ``name`` keys.
+    """
+    if not jira_url:
+        raise ValueError("jira_url is required but was empty")
+    if not issue_key:
+        raise ValueError("issue_key is required but was empty")
+
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/3/issue/{issue_key}/transitions"
+    response = _api_call_with_retry(
+        "get",
+        endpoint,
+        auth=(username, token),
+        headers={"Content-Type": "application/json"},
+    )
+    response.raise_for_status()
+    data = response.json()
+    return [
+        {"id": t["id"], "name": t.get("to", {}).get("name", t.get("name", ""))}
+        for t in data.get("transitions", [])
+    ]
+
+
+def transition_issue(
+    issue_key: str,
+    target_status: str,
+    jira_url: str,
+    username: str,
+    token: str,
+) -> bool:
+    """Transition a Jira issue to a target status.
+
+    Discovers available transitions, finds one matching *target_status*
+    (case-insensitive), and executes it.  Returns ``True`` if the
+    transition succeeded, ``False`` if no matching transition was found.
+    """
+    if not jira_url:
+        raise ValueError("jira_url is required but was empty")
+    if not issue_key:
+        raise ValueError("issue_key is required but was empty")
+    if not target_status:
+        raise ValueError("target_status is required but was empty")
+
+    transitions = get_transitions(issue_key, jira_url, username, token)
+    target_lower = target_status.lower()
+    match = None
+    for t in transitions:
+        if t["name"].lower() == target_lower:
+            match = t
+            break
+
+    if not match:
+        logger.warning(
+            "No transition to '%s' found for %s. Available: %s",
+            target_status,
+            issue_key,
+            ", ".join(t["name"] for t in transitions),
+        )
+        return False
+
+    endpoint = f"{jira_url.rstrip('/')}/rest/api/3/issue/{issue_key}/transitions"
+    payload = {"transition": {"id": match["id"]}}
+    response = _api_call_with_retry(
+        "post",
+        endpoint,
+        json=payload,
+        auth=(username, token),
+        headers={"Content-Type": "application/json"},
+    )
+    response.raise_for_status()
+    return True
+
+
+def parse_jira_links_with_summary(filepath: str) -> list[dict]:
+    """Parse ticket keys, types, and summaries from a Jira links markdown table.
+
+    Returns a list of dicts with ``key``, ``type``, and ``summary`` fields.
+    Keys starting with ``DRY-RUN`` are filtered out.
+    """
+    text = Path(filepath).read_text()
+    if not text.strip():
+        return []
+
+    pattern = re.compile(
+        r"^\|\s*\d+\s*\|\s*(\S+)\s*\|\s*(\S+)\s*\|\s*(.+?)\s*\|",
+        re.MULTILINE,
+    )
+    results = []
+    for m in pattern.finditer(text):
+        key = m.group(1)
+        if key.startswith("DRY-RUN"):
+            continue
+        results.append({
+            "key": key,
+            "type": m.group(2),
+            "summary": m.group(3).strip(),
+        })
+    return results

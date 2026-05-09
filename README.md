@@ -14,24 +14,106 @@ SPIKE (Solution Prototype Investigation & Knowledge Evaluation) investigations a
 
 SPIKE Executor automates the scaffolding and orchestration of this 9-step lifecycle while keeping humans in the loop at every decision point. It generates structured artifacts, syncs with Jira, produces AI-enrichable research briefs, generates pytest test suites, calculates feasibility scores, and produces RFE documents compatible with `rfe-creator`.
 
-## Quick Start
+## Prerequisites
 
-**Prerequisites:** Python 3.10+
+| Requirement | Notes |
+|---|---|
+| **Git** | Required to clone this repository |
+| **Python 3.10+** | Runtime for the CLI tool |
+| **Claude Code** | Install via `npm install -g @anthropic-ai/claude-code` |
+| **Claude Pro / Max subscription** | Required to use the SPIKE-executor skill in Claude |
+
+## Setup
+
+### 1. Clone the repository
 
 ```bash
-git clone <repo-url> && cd SPIKE-executor
-python -m venv .venv && source .venv/bin/activate
+git clone https://github.com/IKRedHat/SPIKE-executor.git
+cd SPIKE-executor
+```
+
+### 2. Install the Python package
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -e ".[dev]"
+```
+
+Verify the CLI is available:
+
+```bash
 spike-executor --help
 ```
 
-Run your first SPIKE:
+### 3. Install the Claude skill
+
+Claude loads custom skills from `~/.claude/skills/`. You have two options:
+
+**Option A — Symlink (recommended):** Changes you pull from this repo are instantly reflected without re-copying.
 
 ```bash
-spike-executor generate-plan <project>
+# Create the skills directory if it doesn't already exist
+mkdir -p ~/.claude/skills/SPIKE-executor
+
+# Symlink the SKILL.md into your global skills directory
+ln -s "$(pwd)/SKILL.md" ~/.claude/skills/SPIKE-executor/SKILL.md
 ```
 
-## Prerequisites
+**Option B — Copy:** Use this if you want an independent local copy.
+
+```bash
+mkdir -p ~/.claude/skills/SPIKE-executor
+cp SKILL.md ~/.claude/skills/SPIKE-executor/SKILL.md
+```
+
+### 4. Verify the installation
+
+Confirm the skill is visible to Claude:
+
+```bash
+ls ~/.claude/skills/SPIKE-executor/
+# Expected output:
+# SKILL.md
+```
+
+### 5. Run a SPIKE investigation
+
+Start Claude Code from the SPIKE-executor directory and invoke the skill with a project name:
+
+```bash
+claude
+```
+
+Then at the Claude prompt, run:
+
+```
+/SPIKE-executor vLLM
+```
+
+Claude will guide you through the full 9-step SPIKE lifecycle with approval gates at each phase.
+
+**No argument? No problem.** If you invoke the skill without a project name:
+
+```
+/SPIKE-executor
+```
+
+Claude will ask you for the project name and any additional context before proceeding.
+
+### 6. Updating the skill
+
+If you used the symlink approach, simply `git pull` — no re-linking required:
+
+```bash
+git pull origin master
+```
+
+If you used the copy approach, re-run the `cp` command after pulling to overwrite the old copy.
+
+---
+
+## Environment Variables
 
 ### Jira Credentials (for Steps 3-5b)
 

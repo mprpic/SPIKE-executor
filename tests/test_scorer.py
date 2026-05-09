@@ -1,6 +1,7 @@
 from spike_executor.scorer import (
     calculate_final_score,
     calculate_domain_scores,
+    estimate_from_research,
     DOMAIN_WEIGHTS,
     _check_security_gate,
 )
@@ -168,3 +169,128 @@ class TestCalculateFinalScore:
         score, decision = calculate_final_score(ALL_CHECKS_PASS_BOOL)
         assert score == 100
         assert decision == "GO"
+
+
+class TestEstimateFromResearch:
+    def test_returns_all_14_checks(self):
+        estimates = estimate_from_research({})
+        assert len(estimates) == 14
+        for check_id in ALL_CHECKS_PASS:
+            assert check_id in estimates
+            assert "score" in estimates[check_id]
+            assert "reason" in estimates[check_id]
+            assert 0 <= estimates[check_id]["score"] <= 3
+
+    def test_positive_findings_score_high(self):
+        findings = {
+            "ubi_analysis": {
+                "dockerfile_complexity": "Simple",
+                "sample_dockerfile": "FROM registry.access.redhat.com/ubi9/ubi-minimal\nRUN echo hello",
+                "package_gaps": [],
+                "package_mapping": [],
+                "arch_analysis": {
+                    "x86_64": {"feasible": True},
+                    "aarch64": {"feasible": True},
+                },
+            },
+            "security_analysis": {
+                "rootless_feasible": True,
+                "known_cves": [],
+                "fips_compatible": True,
+                "airgap_ready": True,
+                "code_security_scan": {
+                    "hardcoded_urls": [],
+                    "crypto_assessment": {"deprecated_algorithms": []},
+                    "dependency_risk": {"known_vulnerable_deps": []},
+                },
+            },
+            "operator_analysis": {
+                "dsc_mapping_strategy": "New DSC component for model serving",
+                "rbac_requirements": "Namespace-scoped only",
+                "olm_packaging": "Standard CSV packaging",
+            },
+            "hardware_analysis": {
+                "gpu_operator_compatible": True,
+                "prometheus_metrics": True,
+                "s3_storage_support": True,
+            },
+            "performance": {"gpu_required": "true"},
+        }
+        estimates = estimate_from_research(findings)
+        for check_id, est in estimates.items():
+            assert est["score"] >= 2, f"{check_id} scored {est['score']}: {est['reason']}"
+
+    def test_negative_findings_score_low(self):
+        findings = {
+            "ubi_analysis": {
+                "dockerfile_complexity": "Requires-rewrite",
+                "sample_dockerfile": "# TBD",
+                "package_mapping": [
+                    {"apt_package": "libfoo", "available_in_ubi": False},
+                    {"apt_package": "libbar", "available_in_ubi": False},
+                    {"apt_package": "libbaz", "available_in_ubi": False},
+                    {"apt_package": "libqux", "available_in_ubi": False},
+                    {"apt_package": "libquux", "available_in_ubi": False},
+                    {"apt_package": "libcorge", "available_in_ubi": False},
+                ],
+                "arch_analysis": {},
+            },
+            "security_analysis": {
+                "rootless_feasible": False,
+                "known_cves": [{"cve_id": "CVE-2024-1234", "severity": "critical"}],
+                "fips_compatible": False,
+                "airgap_ready": False,
+                "code_security_scan": {
+                    "hardcoded_urls": [
+                        {"url": "https://pypi.org", "overridable": False},
+                        {"url": "https://models.example.com", "overridable": False},
+                        {"url": "https://cdn.example.com", "overridable": False},
+                        {"url": "https://api.example.com", "overridable": False},
+                    ],
+                    "crypto_assessment": {"deprecated_algorithms": ["MD5", "DES"]},
+                    "dependency_risk": {"known_vulnerable_deps": [{"package": "vuln-pkg", "severity": "critical"}]},
+                },
+            },
+            "operator_analysis": {
+                "dsc_mapping_strategy": "Incompatible with DSC model",
+                "rbac_requirements": "TBD",
+                "olm_packaging": "Cannot be packaged for OLM",
+            },
+            "hardware_analysis": {
+                "gpu_operator_compatible": False,
+                "prometheus_metrics": False,
+                "s3_storage_support": False,
+            },
+            "performance": {"gpu_required": "true"},
+        }
+        estimates = estimate_from_research(findings)
+        assert estimates["sec_rootless"]["score"] == 0
+        assert estimates["sec_cve_scan"]["score"] == 0
+        assert estimates["hw_gpu_alloc"]["score"] == 0
+        assert estimates["hw_prometheus"]["score"] == 0
+        assert estimates["hw_s3_storage"]["score"] == 0
+
+    def test_gpu_not_required_scores_full(self):
+        findings = {
+            "performance": {"gpu_required": "false"},
+            "hardware_analysis": {},
+        }
+        estimates = estimate_from_research(findings)
+        assert estimates["hw_gpu_alloc"]["score"] == 3
+
+    def test_estimates_feed_into_scoring(self):
+        findings = {
+            "ubi_analysis": {"dockerfile_complexity": "Simple", "sample_dockerfile": "FROM ubi9", "package_gaps": [], "package_mapping": [],
+                             "arch_analysis": {"x86_64": {"feasible": True}, "aarch64": {"feasible": True}}},
+            "security_analysis": {"rootless_feasible": True, "known_cves": [], "fips_compatible": True, "airgap_ready": True,
+                                  "code_security_scan": {"hardcoded_urls": [], "crypto_assessment": {"deprecated_algorithms": []},
+                                                          "dependency_risk": {"known_vulnerable_deps": []}}},
+            "operator_analysis": {"dsc_mapping_strategy": "Component", "rbac_requirements": "Namespace-scoped", "olm_packaging": "CSV"},
+            "hardware_analysis": {"gpu_operator_compatible": True, "prometheus_metrics": True, "s3_storage_support": True},
+            "performance": {"gpu_required": "true"},
+        }
+        estimates = estimate_from_research(findings)
+        results = {k: v["score"] for k, v in estimates.items()}
+        score, decision = calculate_final_score(results)
+        assert score > 0
+        assert decision in ("GO", "PIVOT", "NO-GO")

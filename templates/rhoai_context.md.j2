@@ -1,0 +1,116 @@
+## RHOAI Integration Context (Knowledge Base v{{ rhoai_kb.metadata.version }})
+
+Use this section as the authoritative reference for evaluating {{ project }} against RHOAI integration requirements. Every finding you produce must be framed against these concrete criteria.
+
+**Reference Documentation:**
+{% for url in rhoai_kb.metadata.reference_urls %}
+- {{ url }}
+{% endfor %}
+
+---
+
+### Platform Architecture (RHOAI {{ rhoai_kb.metadata.version }})
+
+**Operator:** `{{ rhoai_kb.platform.operator.name }}` — API group `{{ rhoai_kb.platform.operator.api_group }}`
+
+**Primary CRs:** {{ rhoai_kb.platform.operator.primary_crs | join(', ') }}
+
+**DSC Components (spec.components):**
+{% for comp in rhoai_kb.platform.operator.components %}
+- `{{ comp.name }}`{% if comp.sub_fields is defined %} (sub-fields: {{ comp.sub_fields | join(', ') }}){% endif %}
+
+{% endfor %}
+
+**Supported Architectures:** {{ rhoai_kb.platform.operator.supported_architectures | join(', ') }}
+
+**Serving Controller:** {{ rhoai_kb.platform.serving.controller }} — CR API version `{{ rhoai_kb.platform.serving.api_version }}`
+- CR types: {{ rhoai_kb.platform.serving.cr_types | join(', ') }}
+- Auto-runtime selection: {{ rhoai_kb.platform.serving.auto_runtime_selection }}
+
+**Deployment Modes:**
+{% for mode in rhoai_kb.platform.serving.deployment_modes %}
+- **{{ mode.name }}** ({{ mode.ui_label }}): {{ mode.note }}{% if mode.requires %} — requires: {{ mode.requires | join(', ') }}{% endif %}
+
+{% endfor %}
+
+**REMOVED / Deprecated Components (DO NOT recommend these):**
+{% for dep in rhoai_kb.platform.deprecated %}
+- **{{ dep.name }}** — {{ dep.status }}{% if dep.migration is defined %} ([migration guide]({{ dep.migration }})){% endif %}
+
+{% endfor %}
+
+---
+
+### Security Requirements
+
+**SCC:** `{{ rhoai_kb.security.scc.required }}` — all containers MUST:
+{% for constraint in rhoai_kb.security.scc.constraints %}
+{% for key, val in constraint.items() %}
+- {{ key }}: {{ val }}
+{% endfor %}
+{% endfor %}
+
+**FIPS:** {{ rhoai_kb.security.fips.requirement }}
+- Base image: {{ rhoai_kb.security.fips.base_image }}
+- Prohibited crypto: {{ rhoai_kb.security.fips.prohibited_crypto | join(', ') }}
+
+**Air-Gap Requirements:**
+{% for req in rhoai_kb.security.airgap.requirements %}
+{% for key, val in req.items() %}
+- {{ key }}: {{ val }}
+{% endfor %}
+{% endfor %}
+
+**Container Standards:**
+- Base image: `{{ rhoai_kb.security.container.base_image }}`
+- User: {{ rhoai_kb.security.container.user }}
+- Ports: {{ rhoai_kb.security.container.port_range }}
+- Required labels: {{ rhoai_kb.security.container.label_requirements | join(', ') }}
+
+---
+
+### KServe V2 Protocol
+
+**Required Endpoints** (the project MUST implement or be adaptable to):
+{% for ep in rhoai_kb.kserve_v2.required_endpoints %}
+| `{{ ep.method }}` | `{{ ep.path }}` | {{ ep.purpose }} |
+{% endfor %}
+
+**Optional Endpoints:**
+{% for ep in rhoai_kb.kserve_v2.optional_endpoints %}
+| `{{ ep.method }}` | `{{ ep.path }}` | {{ ep.purpose }} |
+{% endfor %}
+
+**ServingRuntime CR:** Port `{{ rhoai_kb.kserve_v2.serving_runtime_cr.port }}`, API version `serving.kserve.io/v1alpha1`
+
+---
+
+### Reference Runtimes (for comparison)
+
+{% for name, rt in rhoai_kb.reference_runtimes.items() %}
+**{{ name }}:** {{ rt.status }}
+{% if rt.api is defined %}- API: {{ rt.api }}{% endif %}
+
+{% if rt.variants is defined %}- Variants: {{ rt.variants | join(', ') }}{% endif %}
+
+{% if rt.supported_formats is defined %}- Formats: {{ rt.supported_formats | join(', ') }}{% endif %}
+
+{% endfor %}
+
+---
+
+### Scoring Criteria (14 Checks)
+
+When assessing the project, rate each area using this rubric (0-3 scale):
+
+| Check | Full Pass (3) | Partial (2) | Minimal (1) | Fail (0) |
+|-------|---------------|-------------|-------------|----------|
+{% for check_id, criteria in rhoai_kb.scoring_criteria.items() %}
+| {{ check_id }} | {{ criteria.full_pass }} | {{ criteria.partial }} | {{ criteria.minimal }} | {{ criteria.fail }} |
+{% endfor %}
+
+**Domain Weights:** UBI Feasibility (25%), Operator Integration (20%), Security & Hardening (30%), Hardware & MLOps (25%)
+**Decision Bands:** GO >= 80, PIVOT 55-79, NO-GO < 55
+**Security Gate:** Any security check scoring 0 blocks GO regardless of total score.
+
+---

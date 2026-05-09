@@ -15,7 +15,9 @@ from spike_executor.plan_generator import render_template
 from spike_executor.scorer import (
     calculate_final_score,
     calculate_domain_scores,
+    estimate_from_research,
     DOMAIN_CHECK_MAP,
+    DOMAIN_WEIGHTS,
     RUBRIC_LEVELS,
     _check_security_gate,
 )
@@ -36,6 +38,7 @@ from spike_executor.jira_sync import (
     add_comment,
     add_labels,
     transition_issue,
+    resolve_user_field,
     SPIKE_LABELS,
 )
 
@@ -45,6 +48,18 @@ app = typer.Typer(
 )
 
 ARTIFACTS = "artifacts"
+_KB_PATH = Path(__file__).resolve().parent.parent.parent / "knowledge" / "rhoai_knowledge_base.yaml"
+
+
+def _load_rhoai_kb(path: Path | None = None) -> dict:
+    """Load the RHOAI knowledge base YAML. Returns empty dict on missing file."""
+    p = path or _KB_PATH
+    if not p.exists():
+        logger.warning("RHOAI knowledge base not found at %s", p)
+        return {}
+    with open(p) as f:
+        return yaml.safe_load(f) or {}
+
 
 STORY_SECTION_MAP = [
     ("community health", ["community_health"]),
@@ -55,6 +70,7 @@ STORY_SECTION_MAP = [
     ("security hardening", ["security_analysis"]),
     ("hardware", ["hardware_analysis"]),
     ("model", ["model_ecosystem"]),
+    ("ecosystem", ["ecosystem_intelligence"]),
 ]
 
 
@@ -77,12 +93,73 @@ def _format_community_health(data: dict) -> list[str]:
         f"- **Watchers:** {data.get('watchers', 'TBD')}",
         f"- **Contributors:** {data.get('contributors', 'TBD')}",
         f"- **Open Issues:** {data.get('open_issues', 'TBD')}",
+        f"- **Closed Issues:** {data.get('closed_issues', 'TBD')}",
         f"- **Median Issue Close Time (days):** {data.get('median_issue_close_days', 'TBD')}",
         f"- **Health Assessment:** {data.get('health_assessment', 'TBD')}",
     ]
     governance = data.get("governance_model")
     if governance and governance != "TBD":
         lines.append(f"- **Governance Model:** {governance}")
+
+    steering = data.get("steering_committee", {})
+    if steering.get("exists"):
+        lines.extend(["", "### Steering Committee"])
+        charter = steering.get("charter_url", "TBD")
+        if charter and charter != "TBD":
+            lines.append(f"- **Charter:** {charter}")
+        for member in steering.get("members", []):
+            lines.append(
+                f"- {member.get('name', '?')} ({member.get('org', '?')}) — {member.get('role', '?')}"
+            )
+
+    maintainers = data.get("maintainers", [])
+    if maintainers and maintainers[0].get("name", "TBD") != "TBD":
+        lines.extend([
+            "", "### Maintainers", "",
+            "| Name | GitHub | Organization | Role |",
+            "|------|--------|-------------|------|",
+        ])
+        for m in maintainers:
+            lines.append(
+                f"| {m.get('name', 'TBD')} | {m.get('github_handle', 'TBD')} "
+                f"| {m.get('organization', 'TBD')} | {m.get('role', 'TBD')} |"
+            )
+
+    orgs = data.get("major_organizations", [])
+    if orgs and orgs[0].get("name", "TBD") != "TBD":
+        lines.extend([
+            "", "### Major Contributing Organizations", "",
+            "| Organization | Contribution Type | Evidence |",
+            "|-------------|-------------------|----------|",
+        ])
+        for org in orgs:
+            lines.append(
+                f"| {org.get('name', 'TBD')} | {org.get('contribution_type', 'TBD')} "
+                f"| {org.get('evidence_url', 'TBD')} |"
+            )
+
+    channels = data.get("communication_channels", [])
+    if channels and channels[0].get("platform", "TBD") != "TBD":
+        lines.extend([
+            "", "### Communication Channels", "",
+            "| Platform | URL | Activity Level |",
+            "|----------|-----|---------------|",
+        ])
+        for ch in channels:
+            lines.append(
+                f"| {ch.get('platform', 'TBD')} | {ch.get('url', 'TBD')} "
+                f"| {ch.get('activity_level', 'TBD')} |"
+            )
+
+    meeting = data.get("meeting_cadence", {})
+    if meeting.get("has_regular_meetings"):
+        lines.extend([
+            "", "### Meeting Cadence",
+            f"- **Frequency:** {meeting.get('frequency', 'TBD')}",
+        ])
+        if meeting.get("meeting_notes_url", "TBD") != "TBD":
+            lines.append(f"- **Meeting Notes:** {meeting['meeting_notes_url']}")
+
     release = data.get("release_cadence", {})
     if release.get("latest_version", "TBD") != "TBD":
         lines.extend([
@@ -94,6 +171,36 @@ def _format_community_health(data: dict) -> list[str]:
             f"- **Avg Days Between Releases:** {release.get('avg_days_between_releases', 'TBD')}",
             f"- **Assessment:** {release.get('release_cadence_assessment', 'TBD')}",
         ])
+        if release.get("previous_version", "TBD") != "TBD":
+            lines.append(f"- **Previous Version:** {release['previous_version']}")
+            lines.append(f"- **Previous Release Date:** {release.get('previous_release_date', 'TBD')}")
+        if release.get("release_process", "TBD") != "TBD":
+            lines.append(f"- **Release Process:** {release['release_process']}")
+        if release.get("changelog_quality", "TBD") != "TBD":
+            lines.append(f"- **Changelog Quality:** {release['changelog_quality']}")
+
+    pr = data.get("pr_review_practices", {})
+    if pr.get("pr_quality_assessment", "TBD") != "TBD":
+        lines.extend([
+            "", "### PR & Code Quality",
+            f"- **Required Reviewers:** {pr.get('required_reviewers', 'TBD')}",
+            f"- **Merge Policy:** {pr.get('merge_policy', 'TBD')}",
+            f"- **Avg Review Time:** {pr.get('avg_pr_review_time', 'TBD')}",
+            f"- **PR Quality:** {pr.get('pr_quality_assessment', 'TBD')}",
+        ])
+        ci_checks = pr.get("ci_checks_on_pr", [])
+        if ci_checks:
+            lines.append(f"- **CI Checks on PR:** {', '.join(ci_checks)}")
+
+    dep = data.get("dependency_management", {})
+    if dep.get("tool", "TBD") != "TBD":
+        lines.extend([
+            "", "### Dependency Management",
+            f"- **Tool:** {dep['tool']}",
+            f"- **Auto-Update:** {dep.get('auto_update_enabled', False)}",
+            f"- **Pinned Versions:** {dep.get('pinned_versions', False)}",
+        ])
+
     test_infra = data.get("test_infrastructure", {})
     if test_infra.get("ci_system", "TBD") != "TBD":
         lines.extend([
@@ -105,12 +212,182 @@ def _format_community_health(data: dict) -> list[str]:
             f"- **Test Types:** {', '.join(test_infra.get('test_types_present', ['TBD']))}",
             f"- **Test Gaps Assessment:** {test_infra.get('test_gaps_assessment', 'TBD')}",
         ])
+        if test_infra.get("ci_config_url", "TBD") != "TBD":
+            lines.append(f"- **CI Config:** {test_infra['ci_config_url']}")
+        if test_infra.get("test_execution_time", "TBD") != "TBD":
+            lines.append(f"- **Test Execution Time:** {test_infra['test_execution_time']}")
+        if test_infra.get("flaky_test_assessment", "TBD") != "TBD":
+            lines.append(f"- **Flaky Tests:** {test_infra['flaky_test_assessment']}")
         critical_areas = test_infra.get("critical_untested_areas", [])
         if critical_areas and critical_areas[0].get("function", "TBD") != "TBD":
             lines.append("")
             lines.append("### Critical Untested Areas")
             for area in critical_areas:
                 lines.append(f"- **{area.get('function', '?')}** ({area.get('file_path', '?')}): {area.get('why_critical_for_rhoai', 'TBD')}")
+
+    derived = test_infra.get("derived_coverage", {}) if test_infra else {}
+    if derived.get("test_to_source_ratio", "TBD") != "TBD":
+        lines.extend([
+            "", "### LLM-Derived Coverage Analysis",
+            f"- **Test-to-Source Ratio:** {derived.get('test_to_source_ratio', 'TBD')}",
+            f"- **Total Test Files:** {derived.get('total_test_files', 0)}",
+            f"- **Total Source Files:** {derived.get('total_source_files', 0)}",
+            f"- **Total Test Functions:** {derived.get('total_test_functions', 0)}",
+            f"- **Estimated Coverage:** {derived.get('estimated_coverage', 'TBD')}",
+        ])
+        per_mod = derived.get("per_module_coverage", [])
+        if per_mod and per_mod[0].get("module", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Per-Module Coverage", "",
+                "| Module | Source Files | Test Files | Assessment |",
+                "|--------|-------------|------------|------------|",
+            ])
+            for mod in per_mod:
+                lines.append(
+                    f"| {mod.get('module', 'TBD')} | {mod.get('source_files', 0)} "
+                    f"| {mod.get('test_files', 0)} | {mod.get('assessment', 'TBD')} |"
+                )
+        untested = derived.get("untested_modules", [])
+        if untested and untested[0].get("module", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Untested Modules", "",
+                "| Module | Why Risky |",
+                "|--------|-----------|",
+            ])
+            for mod in untested:
+                lines.append(f"| {mod.get('module', 'TBD')} | {mod.get('why_risky', 'TBD')} |")
+        quality = derived.get("test_quality_indicators", {})
+        if quality.get("mocking_strategy", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Test Quality Indicators",
+                f"- **Mocking Strategy:** {quality.get('mocking_strategy', 'TBD')}",
+                f"- **Fixture Patterns:** {quality.get('fixture_patterns', 'TBD')}",
+                f"- **Assertion Quality:** {quality.get('assertion_quality', 'TBD')}",
+                f"- **Edge Case Coverage:** {quality.get('edge_case_coverage', 'TBD')}",
+            ])
+
+    cq = data.get("code_quality", {})
+    if cq.get("code_style", {}).get("linter", "TBD") != "TBD":
+        lines.extend(["", "### Code Quality (LLM-Derived)"])
+        langs = cq.get("language_breakdown", [])
+        if langs and langs[0].get("language", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Language Breakdown", "",
+                "| Language | Percentage |",
+                "|----------|------------|",
+            ])
+            for lang in langs:
+                lines.append(f"| {lang.get('language', 'TBD')} | {lang.get('percentage', 0)}% |")
+        ts = cq.get("type_safety", {})
+        if ts.get("type_hints_usage", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Type Safety",
+                f"- **Type Hints:** {ts.get('type_hints_usage', 'TBD')}",
+                f"- **Type Checker:** {ts.get('type_checker', 'TBD')}",
+                f"- **Strict Mode:** {ts.get('strict_mode', False)}",
+            ])
+        cs = cq.get("code_style", {})
+        lines.extend([
+            "", "#### Code Style",
+            f"- **Linter:** {cs.get('linter', 'TBD')}",
+            f"- **Formatter:** {cs.get('formatter', 'TBD')}",
+            f"- **Consistency:** {cs.get('style_consistency', 'TBD')}",
+        ])
+        eh = cq.get("error_handling", {})
+        if eh.get("strategy", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Error Handling",
+                f"- **Strategy:** {eh.get('strategy', 'TBD')}",
+                f"- **Graceful Degradation:** {eh.get('graceful_degradation', False)}",
+                f"- **Error Message Quality:** {eh.get('error_message_quality', 'TBD')}",
+            ])
+        dc = cq.get("documentation_coverage", {})
+        if dc.get("docstring_coverage", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Documentation Coverage",
+                f"- **Docstrings:** {dc.get('docstring_coverage', 'TBD')}",
+                f"- **Inline Comments:** {dc.get('inline_comments', 'TBD')}",
+                f"- **API Docs Generated:** {dc.get('api_documentation_generated', False)}",
+            ])
+        cx = cq.get("complexity", {})
+        if cx.get("overall_assessment", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Complexity",
+                f"- **Overall:** {cx.get('overall_assessment', 'TBD')}",
+            ])
+            nested = cx.get("deeply_nested_modules", [])
+            if nested:
+                lines.append(f"- **Complex Modules:** {', '.join(nested)}")
+        cq_detail = cq.get("code_quality_detail", {})
+        if cq_detail.get("finding", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Code Quality Analysis",
+                f"- **Finding:** {cq_detail.get('finding', 'TBD')}",
+                f"- **Confidence:** {cq_detail.get('confidence', 'TBD')}",
+                f"- **Guidance:** {cq_detail.get('guidance', 'TBD')}",
+            ])
+            for url in cq_detail.get("evidence", []):
+                lines.append(f"- **Source:** {url}")
+
+    dh = data.get("dependency_health", {})
+    if dh.get("total_direct_dependencies", 0) > 0:
+        lines.extend([
+            "", "### Dependency Health (LLM-Derived)",
+            f"- **Direct Dependencies:** {dh.get('total_direct_dependencies', 0)}",
+            f"- **Transitive Dependencies:** {dh.get('total_transitive_dependencies', 0)}",
+            f"- **Tree Depth:** {dh.get('dependency_tree_depth', 0)}",
+            f"- **Pinning Strategy:** {dh.get('pinning_strategy', 'TBD')}",
+            f"- **Lock File Present:** {dh.get('lock_file_present', False)}",
+        ])
+        heavy = dh.get("notable_heavy_deps", [])
+        if heavy and heavy[0].get("package", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Notable Heavy Dependencies", "",
+                "| Package | Size Impact | Alternatives |",
+                "|---------|-------------|-------------|",
+            ])
+            for dep in heavy:
+                lines.append(
+                    f"| {dep.get('package', 'TBD')} | {dep.get('size_impact', 'TBD')} "
+                    f"| {dep.get('alternatives', 'TBD')} |"
+                )
+        outdated = dh.get("outdated_deps", [])
+        if outdated and outdated[0].get("package", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Outdated Dependencies", "",
+                "| Package | Current | Latest | Versions Behind |",
+                "|---------|---------|--------|----------------|",
+            ])
+            for dep in outdated:
+                lines.append(
+                    f"| {dep.get('package', 'TBD')} | {dep.get('current_version', 'TBD')} "
+                    f"| {dep.get('latest_version', 'TBD')} | {dep.get('versions_behind', 0)} |"
+                )
+        dh_detail = dh.get("dependency_health_detail", {})
+        if dh_detail.get("finding", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Dependency Health Analysis",
+                f"- **Finding:** {dh_detail.get('finding', 'TBD')}",
+                f"- **Confidence:** {dh_detail.get('confidence', 'TBD')}",
+                f"- **Guidance:** {dh_detail.get('guidance', 'TBD')}",
+            ])
+            for url in dh_detail.get("evidence", []):
+                lines.append(f"- **Source:** {url}")
+
+    docs = data.get("documentation", {})
+    if docs.get("readme_quality", "TBD") != "TBD":
+        lines.extend([
+            "", "### Documentation",
+            f"- **README Quality:** {docs['readme_quality']}",
+            f"- **API Docs:** {docs.get('api_docs_present', False)}",
+        ])
+        if docs.get("api_docs_url", "TBD") != "TBD":
+            lines.append(f"  - URL: {docs['api_docs_url']}")
+        lines.append(f"- **Contributing Guide:** {docs.get('contributing_guide', False)}")
+        if docs.get("contributing_url", "TBD") != "TBD":
+            lines.append(f"  - URL: {docs['contributing_url']}")
+        lines.append(f"- **Architecture Docs:** {docs.get('architecture_docs', False)}")
+
     detail = data.get("health_detail", {})
     if detail.get("finding", "TBD") != "TBD":
         lines.extend([
@@ -136,6 +413,9 @@ def _format_license(data: dict) -> list[str]:
     ]
     if data.get("license_url", "TBD") != "TBD":
         lines.append(f"- **License URL:** {data['license_url']}")
+    export_risk = data.get("export_control_risk")
+    if export_risk is not None and str(export_risk) != "TBD":
+        lines.append(f"- **Export Control Risk:** {export_risk}")
     detail = data.get("license_detail", {})
     if detail.get("finding", "TBD") != "TBD":
         lines.extend([
@@ -158,8 +438,58 @@ def _format_architecture(data: dict) -> list[str]:
         f"- **Deployment Model:** {data.get('deployment_model', 'TBD')}",
         f"- **API Compatibility:** {data.get('api_compatibility', 'TBD')}",
         f"- **Container Architecture:** {data.get('container_architecture', 'TBD')}",
+        f"- **State Management:** {data.get('state_management', 'TBD')}",
         f"- **Multi-Tenancy:** {data.get('multi_tenancy', 'TBD')}",
+        f"- **Extension Points:** {data.get('extension_points', 'TBD')}",
     ]
+    notes = data.get("notes", "TBD")
+    if notes and notes != "TBD":
+        lines.extend(["", f"**Notes:** {notes}"])
+
+    api = data.get("api_surface", {})
+    if api.get("public_api_type", "TBD") != "TBD":
+        lines.extend([
+            "", "### API & Integration Surface (LLM-Derived)",
+            f"- **Public API Type:** {api.get('public_api_type', 'TBD')}",
+            f"- **API Stability:** {api.get('api_stability', 'TBD')}",
+            f"- **Breaking Change Frequency:** {api.get('breaking_change_frequency', 'TBD')}",
+            f"- **Versioning Strategy:** {api.get('versioning_strategy', 'TBD')}",
+        ])
+        cfg = api.get("configuration_methods", [])
+        if cfg and cfg[0].get("method", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Configuration Methods", "",
+                "| Method | Documented |",
+                "|--------|-----------|",
+            ])
+            for c in cfg:
+                lines.append(f"| {c.get('method', 'TBD')} | {c.get('documented', False)} |")
+        health = api.get("health_endpoints", {})
+        lines.extend([
+            "", "#### Health Endpoints",
+            f"- **Readiness Probe:** {health.get('readiness_probe', False)}",
+            f"- **Liveness Probe:** {health.get('liveness_probe', False)}",
+            f"- **Startup Probe:** {health.get('startup_probe', False)}",
+            f"- **Metrics Endpoint:** {health.get('metrics_endpoint', False)}",
+        ])
+        obs = api.get("observability", {})
+        lines.extend([
+            "", "#### Observability",
+            f"- **Structured Logging:** {obs.get('structured_logging', False)}",
+            f"- **Tracing Support:** {obs.get('tracing_support', False)}",
+            f"- **Log Levels Configurable:** {obs.get('log_levels_configurable', False)}",
+        ])
+        api_detail = api.get("api_surface_detail", {})
+        if api_detail.get("finding", "TBD") != "TBD":
+            lines.extend([
+                "", "#### API Surface Analysis",
+                f"- **Finding:** {api_detail.get('finding', 'TBD')}",
+                f"- **Confidence:** {api_detail.get('confidence', 'TBD')}",
+                f"- **Guidance:** {api_detail.get('guidance', 'TBD')}",
+            ])
+            for url in api_detail.get("evidence", []):
+                lines.append(f"- **Source:** {url}")
+
     detail = data.get("architecture_detail", {})
     if detail.get("finding", "TBD") != "TBD":
         lines.extend([
@@ -206,6 +536,12 @@ def _format_ubi_analysis(data: dict) -> list[str]:
         f"- **Multi-Arch Feasible:** {data.get('multi_arch_feasible', 'TBD')}",
         f"- **Dockerfile Complexity:** {data.get('dockerfile_complexity', 'TBD')}",
     ]
+
+    base_images = data.get("current_base_images", [])
+    if base_images and base_images[0] != "TBD":
+        lines.extend(["", "### Current Base Images", ""])
+        for img in base_images:
+            lines.append(f"- {img}")
 
     migration_steps = data.get("dockerfile_migration_steps", [])
     if migration_steps and migration_steps[0].get("action", "TBD") != "TBD":
@@ -334,6 +670,98 @@ def _format_security_analysis(data: dict) -> list[str]:
         f"- **SBOM Available:** {data.get('sbom_available', 'TBD')}",
         f"- **Signed Releases:** {data.get('signed_releases', 'TBD')}",
     ]
+    if data.get("security_policy_url", "TBD") != "TBD":
+        lines.append(f"- **Security Policy URL:** {data['security_policy_url']}")
+    if data.get("vulnerability_disclosure", "TBD") != "TBD":
+        lines.append(f"- **Vulnerability Disclosure:** {data['vulnerability_disclosure']}")
+    sec_notes = data.get("notes", "TBD")
+    if sec_notes and sec_notes != "TBD":
+        lines.extend(["", f"**Notes:** {sec_notes}"])
+
+    scan = data.get("code_security_scan", {})
+    patterns = scan.get("dangerous_patterns", [])
+    if patterns and patterns[0].get("pattern", "TBD") != "TBD":
+        lines.extend([
+            "", "### Code Security Scan (LLM-Derived)", "",
+            "#### Dangerous Patterns", "",
+            "| Pattern | Severity | Locations | RHOAI Impact | Remediation |",
+            "|---------|----------|-----------|-------------|-------------|",
+        ])
+        for p in patterns:
+            locs = ", ".join(p.get("locations", []))
+            lines.append(
+                f"| {p.get('pattern', 'TBD')} | {p.get('severity', 'TBD')} "
+                f"| {locs} | {p.get('rhoai_impact', 'TBD')} | {p.get('remediation', 'TBD')} |"
+            )
+        urls_list = scan.get("hardcoded_urls", [])
+        if urls_list and urls_list[0].get("url", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Hardcoded URLs (Air-Gap Risk)", "",
+                "| URL | File | Purpose | Overridable |",
+                "|-----|------|---------|-------------|",
+            ])
+            for u in urls_list:
+                lines.append(
+                    f"| {u.get('url', 'TBD')} | {u.get('file_path', 'TBD')} "
+                    f"| {u.get('purpose', 'TBD')} | {u.get('overridable', False)} |"
+                )
+        iv = scan.get("input_validation", {})
+        if iv.get("assessment", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Input Validation",
+                f"- **Assessment:** {iv.get('assessment', 'TBD')}",
+            ])
+            entry_pts = iv.get("unvalidated_entry_points", [])
+            if entry_pts and entry_pts[0].get("function", "TBD") != "TBD":
+                lines.extend([
+                    "", "| Function | File | Risk |",
+                    "|----------|------|------|",
+                ])
+                for ep in entry_pts:
+                    lines.append(
+                        f"| {ep.get('function', 'TBD')} | {ep.get('file_path', 'TBD')} "
+                        f"| {ep.get('risk', 'TBD')} |"
+                    )
+        crypto = scan.get("crypto_assessment", {})
+        if crypto.get("tls_verification", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Crypto Assessment",
+                f"- **TLS Verification:** {crypto.get('tls_verification', 'TBD')}",
+            ])
+            deprecated = crypto.get("deprecated_algorithms", [])
+            if deprecated:
+                lines.append(f"- **Deprecated Algorithms:** {', '.join(deprecated)}")
+            if crypto.get("notes", "TBD") != "TBD":
+                lines.append(f"- **Notes:** {crypto['notes']}")
+        dep_risk = scan.get("dependency_risk", {})
+        if dep_risk.get("total_direct_deps", 0) > 0:
+            lines.extend([
+                "", "#### Dependency Risk",
+                f"- **Direct Deps:** {dep_risk.get('total_direct_deps', 0)}",
+                f"- **Transitive Deps:** {dep_risk.get('total_transitive_deps', 0)}",
+                f"- **Supply Chain Assessment:** {dep_risk.get('supply_chain_assessment', 'TBD')}",
+            ])
+            vuln_deps = dep_risk.get("known_vulnerable_deps", [])
+            if vuln_deps and vuln_deps[0].get("package", "TBD") != "TBD":
+                lines.extend([
+                    "", "| Package | Vulnerability | Severity |",
+                    "|---------|--------------|----------|",
+                ])
+                for d in vuln_deps:
+                    lines.append(
+                        f"| {d.get('package', 'TBD')} | {d.get('vulnerability', 'TBD')} "
+                        f"| {d.get('severity', 'TBD')} |"
+                    )
+            abandoned = dep_risk.get("abandoned_deps", [])
+            if abandoned and abandoned[0].get("package", "TBD") != "TBD":
+                lines.extend([
+                    "", "#### Abandoned Dependencies", "",
+                    "| Package | Last Update |",
+                    "|---------|------------|",
+                ])
+                for d in abandoned:
+                    lines.append(f"| {d.get('package', 'TBD')} | {d.get('last_update', 'TBD')} |")
+
     for sub_key, label in [
         ("rootless_detail", "Rootless Execution"),
         ("cve_detail", "CVE Analysis"),
@@ -362,6 +790,9 @@ def _format_hardware_analysis(data: dict) -> list[str]:
         f"- **Prometheus Metrics:** {data.get('prometheus_metrics', 'TBD')}",
         f"- **S3 Storage Support:** {data.get('s3_storage_support', 'TBD')}",
     ]
+    hw_notes = data.get("notes", "TBD")
+    if hw_notes and hw_notes != "TBD":
+        lines.extend(["", f"**Notes:** {hw_notes}"])
     detail = data.get("hardware_detail", {})
     if detail.get("finding", "TBD") != "TBD":
         lines.extend([
@@ -453,7 +884,6 @@ def _format_model_ecosystem(data: dict) -> list[str]:
             f"- **KServe Model Format:** {serving.get('kserve_model_format', 'TBD')}",
             f"- **Serving Runtime Type:** {serving.get('serving_runtime_type', 'TBD')}",
             f"- **Multi-Model Serving:** {serving.get('multi_model_serving', False)}",
-            f"- **ModelMesh Compatible:** {serving.get('model_mesh_compatible', False)}",
         ])
         if serving.get("notes", "TBD") != "TBD":
             lines.append(f"- **Notes:** {serving['notes']}")
@@ -461,6 +891,107 @@ def _format_model_ecosystem(data: dict) -> list[str]:
 
     # Detail
     detail = data.get("model_ecosystem_detail", {})
+    if detail.get("finding", "TBD") != "TBD":
+        lines.extend([
+            "### Analysis",
+            f"- **Finding:** {detail.get('finding', 'TBD')}",
+            f"- **Confidence:** {detail.get('confidence', 'TBD')}",
+            f"- **Guidance:** {detail.get('guidance', 'TBD')}",
+        ])
+        for url in detail.get("evidence", []):
+            lines.append(f"- **Source:** {url}")
+    return lines
+
+
+def _format_ecosystem_intelligence(data: dict) -> list[str]:
+    lines = ["## Ecosystem Intelligence", ""]
+
+    forks = data.get("fork_analysis", [])
+    if forks and forks[0].get("fork_owner", "TBD") != "TBD":
+        lines.extend([
+            "### Notable Forks", "",
+            "| Owner | Organization | Purpose | Activity | Divergences |",
+            "|-------|-------------|---------|----------|-------------|",
+        ])
+        for f in forks:
+            lines.append(
+                f"| {f.get('fork_owner', 'TBD')} | {f.get('org_affiliation', 'TBD')} "
+                f"| {f.get('fork_purpose', 'TBD')} | {f.get('activity_level', 'TBD')} "
+                f"| {f.get('notable_divergences', 'TBD')} |"
+            )
+        lines.append("")
+
+    collab = data.get("upstream_collaboration", [])
+    if collab and collab[0].get("url", "TBD") != "TBD":
+        lines.extend([
+            "### Upstream Collaboration Signals", "",
+            "| Type | Repo | Title | Status | Opportunity |",
+            "|------|------|-------|--------|-------------|",
+        ])
+        for c in collab:
+            lines.append(
+                f"| {c.get('type', 'TBD')} | {c.get('repo', 'TBD')} "
+                f"| {c.get('title', 'TBD')} | {c.get('status', 'TBD')} "
+                f"| {c.get('opportunity_type', 'TBD')} |"
+            )
+        lines.append("")
+
+    demand = data.get("issue_demand_analysis", {})
+    if demand.get("total_open_issues", 0) > 0:
+        lines.extend([
+            "### Issue Demand Analysis", "",
+            f"- **Open Issues:** {demand.get('total_open_issues', 0)}",
+            f"- **Closed Issues:** {demand.get('total_closed_issues', 0)}",
+            f"- **Feature Requests:** {demand.get('feature_requests_count', 0)}",
+            f"- **Bugs:** {demand.get('bugs_count', 0)}",
+            f"- **Feature vs Bug Ratio:** {demand.get('feature_vs_bug_ratio', 'TBD')}",
+            f"- **Code Quality:** {demand.get('code_quality_assessment', 'TBD')}",
+        ])
+        if demand.get("code_quality_detail", "TBD") != "TBD":
+            lines.append(f"- **Code Quality Detail:** {demand['code_quality_detail']}")
+
+        top_features = demand.get("top_requested_features", [])
+        if top_features and top_features[0].get("title", "TBD") != "TBD":
+            lines.extend([
+                "", "#### Top Requested Features", "",
+                "| Title | Thumbs Up | RHOAI Relevance |",
+                "|-------|-----------|-----------------|",
+            ])
+            for feat in top_features:
+                lines.append(
+                    f"| {feat.get('title', 'TBD')} | {feat.get('thumbs_up', 0)} "
+                    f"| {feat.get('relevance_to_rhoai', 'TBD')} |"
+                )
+
+        severity = demand.get("bug_severity_breakdown", {})
+        if any(severity.get(k, 0) > 0 for k in ("critical", "high", "medium", "low")):
+            lines.extend([
+                "", "#### Bug Severity Breakdown", "",
+                "| Severity | Count |",
+                "|----------|-------|",
+                f"| Critical | {severity.get('critical', 0)} |",
+                f"| High | {severity.get('high', 0)} |",
+                f"| Medium | {severity.get('medium', 0)} |",
+                f"| Low | {severity.get('low', 0)} |",
+            ])
+        lines.append("")
+
+    fruits = data.get("low_hanging_fruits", [])
+    if fruits and fruits[0].get("title", "TBD") != "TBD":
+        lines.extend([
+            "### Low-Hanging Fruits", "",
+            "| Title | Labels | RHOAI Relevance | Effort |",
+            "|-------|--------|-----------------|--------|",
+        ])
+        for f in fruits:
+            labels = ", ".join(f.get("labels", []))
+            lines.append(
+                f"| {f.get('title', 'TBD')} | {labels} "
+                f"| {f.get('relevance_to_rhoai', 'TBD')} | {f.get('estimated_effort', 'TBD')} |"
+            )
+        lines.append("")
+
+    detail = data.get("ecosystem_intelligence_detail", {})
     if detail.get("finding", "TBD") != "TBD":
         lines.extend([
             "### Analysis",
@@ -483,6 +1014,7 @@ _SECTION_FORMATTERS = {
     "security_analysis": _format_security_analysis,
     "hardware_analysis": _format_hardware_analysis,
     "model_ecosystem": _format_model_ecosystem,
+    "ecosystem_intelligence": _format_ecosystem_intelligence,
 }
 
 
@@ -496,6 +1028,88 @@ def _build_section_comment(project: str, findings: dict, section_keys: list[str]
             lines.append("")
             lines.extend(formatter(data))
     lines.extend(["", "---", "", f"*Auto-generated by SPIKE-executor for {project}*"])
+    return "\n".join(lines)
+
+
+def _build_epic_summary(project: str, findings: dict) -> str:
+    """Build a roll-up summary comment for an epic ticket."""
+    lines = [f"## SPIKE Research Summary: {project}", ""]
+
+    community = findings.get("community_health", {})
+    stars = community.get("stars", "?")
+    contributors = community.get("contributors", "?")
+    health = community.get("health_assessment", "TBD")
+    lines.append("### Key Findings")
+
+    lines.append(f"- **Health:** {health} ({stars} stars, {contributors} contributors)")
+
+    lic = findings.get("license", {})
+    lic_type = lic.get("type", "TBD")
+    compat = lic.get("compatible_with_redhat", "TBD")
+    compat_str = "Compatible" if compat is True else ("Incompatible" if compat is False else str(compat))
+    lines.append(f"- **License:** {lic_type} — {compat_str}")
+
+    arch = findings.get("architecture", {})
+    k8s = arch.get("kubernetes_native", "TBD")
+    deploy = arch.get("deployment_model", "TBD")
+    lines.append(f"- **Architecture:** K8s-native={k8s}, deployment={deploy}")
+
+    security = findings.get("security_analysis", {})
+    scan = security.get("code_security_scan", {})
+    dangerous = scan.get("dangerous_patterns", [])
+    real_patterns = [p for p in dangerous if isinstance(p, dict) and p.get("pattern", "TBD") != "TBD"]
+    fips = security.get("fips_compatible", "TBD")
+    rootless = security.get("rootless_feasible", "TBD")
+    sec_parts = []
+    if real_patterns:
+        sec_parts.append(f"{len(real_patterns)} dangerous pattern(s)")
+    sec_parts.append(f"FIPS={fips}")
+    sec_parts.append(f"rootless={rootless}")
+    lines.append(f"- **Security:** {', '.join(sec_parts)}")
+
+    ubi = findings.get("ubi_analysis", {})
+    complexity = ubi.get("dockerfile_complexity", "TBD")
+    lines.append(f"- **UBI:** Dockerfile complexity={complexity}")
+    lines.append("")
+
+    # Risk flags
+    risk_flags = []
+    for p in real_patterns:
+        sev = p.get("severity", "?")
+        locs = p.get("locations", [])
+        risk_flags.append(f"{p['pattern']} ({sev}) in {len(locs)} location(s)")
+
+    dep_health = community.get("dependency_health", {})
+    derived = community.get("test_infrastructure", {}).get("derived_coverage", {})
+    untested = derived.get("untested_modules", [])
+    real_untested = [m for m in untested if isinstance(m, dict) and m.get("module", "TBD") != "TBD"]
+    if real_untested:
+        risk_flags.append(f"{len(real_untested)} untested module(s)")
+
+    health_eps = arch.get("api_surface", {}).get("health_endpoints", {})
+    if isinstance(health_eps, dict) and not health_eps.get("readiness_probe") and not health_eps.get("metrics_endpoint"):
+        risk_flags.append("No health/metrics endpoints detected")
+
+    if risk_flags:
+        lines.append("### Risk Flags")
+        for flag in risk_flags:
+            lines.append(f"- {flag}")
+        lines.append("")
+
+    # Pre-score estimate
+    estimates = estimate_from_research(findings)
+    results_dict = {k: v["score"] for k, v in estimates.items()}
+    domain_scores = calculate_domain_scores(results_dict)
+    total = sum(d["weighted_score"] for d in domain_scores.values())
+    score = round(total)
+    lines.append("### Pre-Score Estimate")
+    lines.append("")
+    for domain, d in domain_scores.items():
+        lines.append(f"- **{domain.upper()}:** {d['weighted_score']}/{d['weight']} ({d['level']})")
+    lines.append(f"- **Total: {score}/100**")
+    lines.append("")
+
+    lines.extend(["---", "", f"*Auto-generated by SPIKE-executor for {project}*"])
     return "\n".join(lines)
 
 
@@ -774,6 +1388,25 @@ def _build_epic_context(project: str) -> list[dict]:
                         "Must comply with Red Hat legal requirements for OOTB runtimes",
                     ],
                 },
+                {
+                    "title": "Ecosystem intelligence analysis",
+                    "role": "RHOAI platform engineer",
+                    "action": f"analyze {project}'s ecosystem signals including forks, collaboration opportunities, and user demand",
+                    "reason": "I need to understand the broader ecosystem landscape and identify strategic collaboration or contribution opportunities",
+                    "acceptance_criteria": [
+                        "Notable forks with active development are identified",
+                        "Upstream collaboration opportunities (issues/PRs) relevant to RHOAI are cataloged",
+                        "Issue demand analysis (feature requests vs bugs) is documented",
+                        "Good-first-issue opportunities relevant to Red Hat are listed",
+                    ],
+                    "functional_requirements": [
+                        f"Analyze {project} fork landscape for major players",
+                        "Search for collaboration signals in related projects (KServe, Kubernetes)",
+                    ],
+                    "non_functional_requirements": [
+                        "Focus on forks and issues relevant to Kubernetes, containers, and model serving",
+                    ],
+                },
             ],
         },
         {
@@ -945,7 +1578,8 @@ def sync_jira(
         jira_url, jira_user, jira_token = _prompt_jira_credentials()
 
     epics = _epics_for_jira(_build_epic_context(project))
-    payloads = build_jira_payloads(epics, jira_project, username=jira_user)
+    user_field = resolve_user_field(jira_url, jira_user, jira_token) if jira_url else {}
+    payloads = build_jira_payloads(epics, jira_project, username=jira_user, user_field=user_field)
     typer.echo(f"[{project}] Syncing {len(payloads)} issues to Jira...")
 
     if not jira_url:
@@ -1084,11 +1718,38 @@ def research(project: str = typer.Argument(..., help="Project name")):
                 "test_types_present": [], "test_execution_time": "TBD", "flaky_test_assessment": "TBD",
                 "critical_untested_areas": [{"function": "TBD", "file_path": "TBD", "why_critical_for_rhoai": "TBD"}],
                 "test_gaps_assessment": "TBD",
+                "derived_coverage": {
+                    "test_to_source_ratio": "TBD", "total_test_files": 0,
+                    "total_source_files": 0, "total_test_functions": 0,
+                    "per_module_coverage": [{"module": "TBD", "source_files": 0, "test_files": 0, "assessment": "TBD"}],
+                    "untested_modules": [{"module": "TBD", "why_risky": "TBD"}],
+                    "test_quality_indicators": {
+                        "mocking_strategy": "TBD", "fixture_patterns": "TBD",
+                        "assertion_quality": "TBD", "edge_case_coverage": "TBD",
+                    },
+                    "estimated_coverage": "TBD",
+                },
             },
             "documentation": {
                 "readme_quality": "TBD", "api_docs_present": False, "api_docs_url": "TBD",
                 "contributing_guide": False, "contributing_url": "TBD",
                 "architecture_docs": False, "architecture_docs_url": "TBD",
+            },
+            "code_quality": {
+                "language_breakdown": [{"language": "TBD", "percentage": 0}],
+                "type_safety": {"type_hints_usage": "TBD", "type_checker": "TBD", "strict_mode": False},
+                "code_style": {"linter": "TBD", "formatter": "TBD", "style_consistency": "TBD"},
+                "error_handling": {"strategy": "TBD", "graceful_degradation": False, "error_message_quality": "TBD"},
+                "documentation_coverage": {"docstring_coverage": "TBD", "inline_comments": "TBD", "api_documentation_generated": False},
+                "complexity": {"overall_assessment": "TBD", "deeply_nested_modules": [], "notes": "TBD"},
+                "code_quality_detail": dict(_detail_default),
+            },
+            "dependency_health": {
+                "total_direct_dependencies": 0, "total_transitive_dependencies": 0,
+                "dependency_tree_depth": 0, "pinning_strategy": "TBD", "lock_file_present": False,
+                "notable_heavy_deps": [{"package": "TBD", "size_impact": "TBD", "alternatives": "TBD"}],
+                "outdated_deps": [{"package": "TBD", "current_version": "TBD", "latest_version": "TBD", "versions_behind": 0}],
+                "dependency_health_detail": dict(_detail_default),
             },
             "health_detail": dict(_detail_default),
         },
@@ -1102,6 +1763,20 @@ def research(project: str = typer.Argument(..., help="Project name")):
             "kubernetes_native": "TBD", "deployment_model": "TBD",
             "api_compatibility": "TBD", "container_architecture": "TBD",
             "state_management": "TBD", "multi_tenancy": "TBD", "extension_points": "TBD",
+            "api_surface": {
+                "public_api_type": "TBD", "api_stability": "TBD",
+                "breaking_change_frequency": "TBD", "versioning_strategy": "TBD",
+                "configuration_methods": [{"method": "TBD", "documented": False}],
+                "health_endpoints": {
+                    "readiness_probe": False, "liveness_probe": False,
+                    "startup_probe": False, "metrics_endpoint": False,
+                },
+                "observability": {
+                    "structured_logging": False, "tracing_support": False,
+                    "log_levels_configurable": False,
+                },
+                "api_surface_detail": dict(_detail_default),
+            },
             "architecture_detail": dict(_detail_default),
         },
         "performance": {
@@ -1135,6 +1810,22 @@ def research(project: str = typer.Argument(..., help="Project name")):
             "airgap_ready": "TBD", "security_policy_present": "TBD",
             "security_policy_url": "TBD", "sbom_available": "TBD",
             "signed_releases": "TBD", "vulnerability_disclosure": "TBD",
+            "code_security_scan": {
+                "dangerous_patterns": [{"pattern": "TBD", "severity": "TBD", "locations": ["TBD"],
+                                        "rhoai_impact": "TBD", "remediation": "TBD"}],
+                "hardcoded_urls": [{"url": "TBD", "file_path": "TBD", "purpose": "TBD", "overridable": False}],
+                "input_validation": {
+                    "assessment": "TBD",
+                    "unvalidated_entry_points": [{"function": "TBD", "file_path": "TBD", "risk": "TBD"}],
+                },
+                "crypto_assessment": {"tls_verification": "TBD", "deprecated_algorithms": [], "notes": "TBD"},
+                "dependency_risk": {
+                    "total_direct_deps": 0, "total_transitive_deps": 0,
+                    "known_vulnerable_deps": [{"package": "TBD", "vulnerability": "TBD", "severity": "TBD"}],
+                    "abandoned_deps": [{"package": "TBD", "last_update": "TBD"}],
+                    "supply_chain_assessment": "TBD",
+                },
+            },
             "rootless_detail": dict(_detail_default), "cve_detail": dict(_detail_default),
             "fips_detail": dict(_detail_default), "airgap_detail": dict(_detail_default),
         },
@@ -1156,16 +1847,37 @@ def research(project: str = typer.Argument(..., help="Project name")):
             "quantization": {"supported": False, "methods": [{"method": "TBD", "supported": False, "notes": "TBD"}]},
             "rhoai_serving": {
                 "kserve_model_format": "TBD", "serving_runtime_type": "TBD",
-                "multi_model_serving": False, "model_mesh_compatible": False, "notes": "TBD",
+                "multi_model_serving": False, "notes": "TBD",
             },
             "model_ecosystem_detail": dict(_detail_default),
+        },
+        "ecosystem_intelligence": {
+            "fork_analysis": [{"fork_owner": "TBD", "org_affiliation": "TBD", "fork_url": "TBD",
+                               "fork_purpose": "TBD", "activity_level": "TBD",
+                               "notable_divergences": "TBD", "last_commit_date": "TBD"}],
+            "upstream_collaboration": [{"url": "TBD", "title": "TBD", "type": "TBD",
+                                        "status": "TBD", "repo": "TBD",
+                                        "relevance_to_rhoai": "TBD", "opportunity_type": "TBD"}],
+            "issue_demand_analysis": {
+                "total_open_issues": 0, "total_closed_issues": 0,
+                "feature_requests_count": 0, "bugs_count": 0,
+                "feature_vs_bug_ratio": "TBD",
+                "top_requested_features": [{"title": "TBD", "issue_url": "TBD",
+                                            "thumbs_up": 0, "relevance_to_rhoai": "TBD"}],
+                "bug_severity_breakdown": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+                "code_quality_assessment": "TBD", "code_quality_detail": "TBD",
+            },
+            "low_hanging_fruits": [{"issue_url": "TBD", "title": "TBD", "labels": [],
+                                    "relevance_to_rhoai": "TBD", "estimated_effort": "TBD"}],
+            "ecosystem_intelligence_detail": dict(_detail_default),
         },
     }
     md_path = f"{ARTIFACTS}/Research-Findings-{project}.md"
     render_template("research_findings.md.j2", md_path, md_context)
     typer.echo(f"[{project}] Research findings MD generated: {md_path}")
 
-    prompt_context = {"project": project, "community_url": community_url}
+    rhoai_kb = _load_rhoai_kb()
+    prompt_context = {"project": project, "community_url": community_url, "rhoai_kb": rhoai_kb}
     prompt_path = f"{ARTIFACTS}/Research-Prompt-{project}.md"
     render_template("research_prompt.md.j2", prompt_path, prompt_context)
     typer.echo(f"[{project}] Research prompt generated: {prompt_path}")
@@ -1228,6 +1940,16 @@ def update_jira_tickets(project: str = typer.Argument(..., help="Project name"))
         typer.echo(f"  Commented: {key} ({summary}) <- {', '.join(section_keys)}")
         updated_count += 1
 
+    epic_count = 0
+    for ticket in ticket_info:
+        if ticket.get("type", "").lower() == "epic":
+            key = ticket["key"]
+            summary_md = _build_epic_summary(project, findings)
+            add_comment(key, summary_md, jira_url, jira_user, jira_token)
+            add_labels(key, [SPIKE_LABELS["auto_updated"]], jira_url, jira_user, jira_token)
+            typer.echo(f"  Epic summary: {key} ({ticket.get('summary', '')})")
+            epic_count += 1
+
     transitioned_count = 0
     for ticket in ticket_info:
         key = ticket["key"]
@@ -1235,7 +1957,7 @@ def update_jira_tickets(project: str = typer.Argument(..., help="Project name"))
             typer.echo(f"  Transitioned: {key} → Review")
             transitioned_count += 1
 
-    typer.echo(f"[{project}] {updated_count} tickets updated, {transitioned_count} transitioned to Review")
+    typer.echo(f"[{project}] {updated_count} stories updated, {epic_count} epic(s) summarized, {transitioned_count} transitioned to Review")
     typer.echo(f"Next step: Say 'Approve Research' to continue")
 
 
@@ -1433,6 +2155,162 @@ def validate_research(project: str = typer.Argument(..., help="Project name")):
         report_lines.append(f"**PASS:** SPDX identifier '{spdx}' is valid.")
     report_lines.append("")
 
+    # 6. Derived coverage consistency
+    report_lines.append("## 6. Derived Coverage Consistency")
+    report_lines.append("")
+    test_infra = community.get("test_infrastructure", {})
+    derived = test_infra.get("derived_coverage", {})
+    cov_pct = test_infra.get("test_coverage_percentage", 0)
+    total_test_files = derived.get("total_test_files", 0)
+    if isinstance(total_test_files, int) and total_test_files > 0:
+        try:
+            cov_val = int(str(cov_pct).replace("%", "").strip()) if cov_pct and str(cov_pct) != "TBD" else 0
+        except (ValueError, TypeError):
+            cov_val = 0
+        if cov_val == 0:
+            report_lines.append(
+                f"**WARN:** derived_coverage reports {total_test_files} test files but test_coverage_percentage is 0/TBD."
+            )
+            issues_found += 1
+        else:
+            report_lines.append("**PASS:** Derived coverage and published coverage are consistent.")
+    else:
+        report_lines.append("**SKIP:** No derived coverage data to validate.")
+    report_lines.append("")
+
+    # 7. Security scan vs assessment contradiction
+    report_lines.append("## 7. Security Scan vs Assessment")
+    report_lines.append("")
+    security = findings.get("security_analysis", {})
+    scan = security.get("code_security_scan", {})
+    dangerous = scan.get("dangerous_patterns", [])
+    has_real_patterns = any(
+        isinstance(p, dict) and p.get("pattern", "TBD") != "TBD"
+        for p in dangerous
+    )
+    rootless = security.get("rootless_feasible")
+    fips = security.get("fips_compatible")
+    sec_notes = security.get("notes", "TBD")
+    scan_contradictions = []
+    if has_real_patterns and sec_notes and str(sec_notes).lower() in ("no issues", "none", "n/a", "clean"):
+        scan_contradictions.append(
+            "code_security_scan found dangerous patterns but security_analysis.notes says no issues"
+        )
+    if has_real_patterns:
+        high_sev = [p for p in dangerous if isinstance(p, dict) and p.get("severity") in ("critical", "high")]
+        if high_sev and rootless is True:
+            pass
+    if scan_contradictions:
+        report_lines.append(f"**WARN:** {len(scan_contradictions)} contradiction(s):")
+        for c in scan_contradictions:
+            report_lines.append(f"- {c}")
+        issues_found += len(scan_contradictions)
+    else:
+        report_lines.append("**PASS:** No contradictions between security scan and assessment.")
+    report_lines.append("")
+
+    # 8. Air-gap validation
+    report_lines.append("## 8. Air-Gap Validation")
+    report_lines.append("")
+    airgap_ready = security.get("airgap_ready")
+    hardcoded_urls = scan.get("hardcoded_urls", [])
+    non_overridable = [
+        u for u in hardcoded_urls
+        if isinstance(u, dict) and u.get("url", "TBD") != "TBD" and not u.get("overridable", False)
+    ]
+    if airgap_ready is True and non_overridable:
+        report_lines.append(
+            f"**WARN:** airgap_ready is true but {len(non_overridable)} non-overridable hardcoded URL(s) found:"
+        )
+        for u in non_overridable:
+            report_lines.append(f"- {u.get('url', '?')} ({u.get('purpose', '?')})")
+        issues_found += 1
+    elif non_overridable:
+        report_lines.append(
+            f"**INFO:** {len(non_overridable)} non-overridable hardcoded URL(s) found (airgap_ready={airgap_ready})."
+        )
+    else:
+        report_lines.append("**PASS:** No air-gap contradictions.")
+    report_lines.append("")
+
+    # 9. FIPS crypto cross-check
+    report_lines.append("## 9. FIPS Crypto Cross-Check")
+    report_lines.append("")
+    crypto = scan.get("crypto_assessment", {})
+    deprecated_algos = crypto.get("deprecated_algorithms", [])
+    has_deprecated = isinstance(deprecated_algos, list) and len(deprecated_algos) > 0
+    if fips is True and has_deprecated:
+        report_lines.append(
+            f"**WARN:** fips_compatible is true but deprecated crypto algorithms found: {', '.join(str(a) for a in deprecated_algos)}"
+        )
+        issues_found += 1
+    elif has_deprecated:
+        report_lines.append(
+            f"**INFO:** Deprecated crypto algorithms found (fips_compatible={fips}): {', '.join(str(a) for a in deprecated_algos)}"
+        )
+    else:
+        report_lines.append("**PASS:** No FIPS crypto contradictions.")
+    report_lines.append("")
+
+    # 10. LLM-derived section completeness
+    report_lines.append("## 10. LLM-Derived Section Completeness")
+    report_lines.append("")
+    llm_sections = {
+        "derived_coverage": test_infra.get("derived_coverage", {}),
+        "code_quality": community.get("code_quality", {}),
+        "dependency_health": community.get("dependency_health", {}),
+        "code_security_scan": scan,
+        "api_surface": findings.get("architecture", {}).get("api_surface", {}),
+    }
+    incomplete = []
+    for section_name, section_data in llm_sections.items():
+        if not isinstance(section_data, dict):
+            incomplete.append(section_name)
+            continue
+        str_vals = [v for v in section_data.values() if isinstance(v, str)]
+        if str_vals and all(v == "TBD" for v in str_vals):
+            incomplete.append(section_name)
+    if incomplete:
+        report_lines.append(f"**WARN:** {len(incomplete)} LLM-derived section(s) entirely TBD:")
+        for s in incomplete:
+            report_lines.append(f"- {s}")
+        issues_found += len(incomplete)
+    else:
+        report_lines.append("**PASS:** All LLM-derived sections have data.")
+    report_lines.append("")
+
+    # 11. KB requirements pre-check
+    report_lines.append("## 11. KB Requirements Pre-Check")
+    report_lines.append("")
+    rhoai_kb = _load_rhoai_kb()
+    kb_warnings = []
+    if rhoai_kb:
+        if rootless is False:
+            kb_warnings.append("sec_rootless: rootless_feasible is false — will likely fail scoring")
+        if airgap_ready is False and non_overridable:
+            kb_warnings.append("sec_airgap: airgap_ready is false with non-overridable URLs — will likely fail scoring")
+        if fips is False:
+            kb_warnings.append("sec_fips_crypto: fips_compatible is false — needs FIPS work for RHOAI")
+        arch = findings.get("architecture", {})
+        api_surface = arch.get("api_surface", {})
+        health_eps = api_surface.get("health_endpoints", {})
+        if isinstance(health_eps, dict) and not health_eps.get("readiness_probe") and not health_eps.get("metrics_endpoint"):
+            kb_warnings.append("hw_prometheus: no readiness probe or metrics endpoint — KServe V2 requires health endpoints")
+        ubi = findings.get("ubi_analysis", {})
+        dockerfile_complexity = ubi.get("dockerfile_complexity", "TBD")
+        if isinstance(dockerfile_complexity, str) and dockerfile_complexity.lower() in ("complex", "requires-rewrite"):
+            kb_warnings.append(f"ubi_dockerfile: Dockerfile complexity is '{dockerfile_complexity}' — significant UBI porting effort")
+    if kb_warnings:
+        report_lines.append(f"**WARN:** {len(kb_warnings)} potential scoring risk(s) from research data:")
+        for w in kb_warnings:
+            report_lines.append(f"- {w}")
+        issues_found += len(kb_warnings)
+    elif rhoai_kb:
+        report_lines.append("**PASS:** No obvious scoring risks from research data.")
+    else:
+        report_lines.append("**SKIP:** RHOAI knowledge base not available.")
+    report_lines.append("")
+
     # Summary
     report_lines.extend([
         "---",
@@ -1479,6 +2357,467 @@ def extract_ubi_dockerfile(project: str = typer.Argument(..., help="Project name
     Path(dockerfile_path).write_text(sample_df)
     typer.echo(f"[{project}] UBI Dockerfile extracted: {dockerfile_path}")
     typer.echo(f"This Dockerfile will be used by the test suite for project-specific image builds.")
+
+
+# ── Confidence Audit ───────────────────────────────────────────────
+
+@app.command()
+def audit_confidence(project: str = typer.Argument(..., help="Project name")):
+    """Audit research confidence levels using heuristics."""
+    findings_path = f"{ARTIFACTS}/Research-Findings-{project}.yaml"
+    if not os.path.exists(findings_path):
+        typer.echo(f"Error: {findings_path} not found.", err=True)
+        raise typer.Exit(code=1)
+
+    with open(findings_path) as f:
+        findings = yaml.safe_load(f) or {}
+
+    report_lines = [
+        f"# Confidence Audit: {project}",
+        f"**Date:** {date.today()}",
+        "",
+        "---",
+        "",
+    ]
+    adjustments = []
+
+    def _walk_details(data: dict, path: str = ""):
+        for key, value in data.items():
+            full_path = f"{path}.{key}" if path else key
+            if key.endswith("_detail") and isinstance(value, dict):
+                yield full_path, value
+            elif isinstance(value, dict):
+                yield from _walk_details(value, full_path)
+
+    # 1. High confidence with no evidence
+    report_lines.append("## 1. High Confidence Without Evidence")
+    report_lines.append("")
+    for detail_path, detail in _walk_details(findings):
+        if detail.get("confidence") == "high" and not detail.get("evidence"):
+            adjustments.append(f"{detail_path}: high confidence but no evidence URLs — suggest medium")
+    if adjustments:
+        for a in adjustments:
+            report_lines.append(f"- **ADJUST:** {a}")
+    else:
+        report_lines.append("**PASS:** All high-confidence claims have evidence.")
+    report_lines.append("")
+
+    # 2. Contradictory findings
+    report_lines.append("## 2. Contradictory Findings")
+    report_lines.append("")
+    contradictions = []
+    security = findings.get("security_analysis", {})
+    rootless_val = security.get("rootless_feasible")
+    rootless_detail = security.get("rootless_detail", {})
+    rootless_finding = rootless_detail.get("finding", "")
+    if rootless_val is True and isinstance(rootless_finding, str):
+        lower_finding = rootless_finding.lower()
+        if any(kw in lower_finding for kw in ("requires root", "needs root", "must run as root", "root required")):
+            contradictions.append(
+                "rootless_feasible is true but rootless_detail mentions root requirements"
+            )
+    fips_val = security.get("fips_compatible")
+    fips_detail = security.get("fips_detail", {})
+    fips_finding = fips_detail.get("finding", "")
+    if fips_val is True and isinstance(fips_finding, str):
+        lower_finding = fips_finding.lower()
+        if any(kw in lower_finding for kw in ("not fips", "non-fips", "custom crypto", "no fips")):
+            contradictions.append(
+                "fips_compatible is true but fips_detail finding mentions non-FIPS crypto"
+            )
+    airgap_val = security.get("airgap_ready")
+    airgap_detail = security.get("airgap_detail", {})
+    airgap_finding = airgap_detail.get("finding", "")
+    if airgap_val is True and isinstance(airgap_finding, str):
+        lower_finding = airgap_finding.lower()
+        if any(kw in lower_finding for kw in ("downloads at runtime", "requires internet", "hardcoded url")):
+            contradictions.append(
+                "airgap_ready is true but airgap_detail mentions runtime downloads"
+            )
+    arch = findings.get("architecture", {})
+    api_compat = arch.get("api_compatibility", "")
+    api_surface = arch.get("api_surface", {})
+    health_eps = api_surface.get("health_endpoints", {})
+    if isinstance(api_compat, str) and "kserve v2" in api_compat.lower():
+        if isinstance(health_eps, dict) and not health_eps.get("readiness_probe"):
+            contradictions.append(
+                "api_compatibility says KServe V2 but health_endpoints has no readiness probe"
+            )
+    if contradictions:
+        for c in contradictions:
+            report_lines.append(f"- **FLAG:** {c}")
+        adjustments.extend(contradictions)
+    else:
+        report_lines.append("**PASS:** No contradictory findings detected.")
+    report_lines.append("")
+
+    # 3. Generic findings
+    report_lines.append("## 3. Generic Findings")
+    report_lines.append("")
+    generic_flags = []
+    project_terms = project.lower().replace("-", " ").replace("_", " ").split("/")
+    for detail_path, detail in _walk_details(findings):
+        finding_text = detail.get("finding", "TBD")
+        if not isinstance(finding_text, str) or finding_text == "TBD":
+            continue
+        if len(finding_text) < 20:
+            generic_flags.append(f"{detail_path}: finding is very short ({len(finding_text)} chars): \"{finding_text}\"")
+    if generic_flags:
+        for g in generic_flags:
+            report_lines.append(f"- **FLAG:** {g}")
+        adjustments.extend(generic_flags)
+    else:
+        report_lines.append("**PASS:** All findings have adequate detail.")
+    report_lines.append("")
+
+    # 4. Evidence quality
+    report_lines.append("## 4. Evidence Quality")
+    report_lines.append("")
+    evidence_flags = []
+    for detail_path, detail in _walk_details(findings):
+        evidence = detail.get("evidence", [])
+        if not isinstance(evidence, list) or len(evidence) < 2:
+            continue
+        domains = set()
+        for url in evidence:
+            if isinstance(url, str) and "://" in url:
+                try:
+                    domains.add(urlparse(url).netloc)
+                except Exception:
+                    pass
+        if len(domains) == 1:
+            evidence_flags.append(f"{detail_path}: all {len(evidence)} evidence URLs from single domain ({domains.pop()})")
+    if evidence_flags:
+        for e in evidence_flags:
+            report_lines.append(f"- **NOTE:** {e}")
+        adjustments.extend(evidence_flags)
+    else:
+        report_lines.append("**PASS:** Evidence sources are diverse.")
+    report_lines.append("")
+
+    # 5. Cross-section consistency
+    report_lines.append("## 5. Cross-Section Consistency")
+    report_lines.append("")
+    cross_flags = []
+    community = findings.get("community_health", {})
+    health = community.get("health_assessment", "TBD")
+    stars = community.get("stars", 0)
+    try:
+        stars_val = int(str(stars).replace(",", "").replace("~", ""))
+    except (ValueError, TypeError):
+        stars_val = 0
+    if isinstance(health, str) and health.lower() == "healthy" and stars_val < 100 and stars_val > 0:
+        cross_flags.append(
+            f"health_assessment is 'Healthy' but stars={stars_val} suggests a very small project"
+        )
+    if isinstance(health, str) and health.lower() == "declining" and stars_val > 10000:
+        cross_flags.append(
+            f"health_assessment is 'Declining' but stars={stars_val} — verify this is accurate"
+        )
+    hw = findings.get("hardware_analysis", {})
+    perf = findings.get("performance", {})
+    gpu_required = perf.get("gpu_required")
+    gpu_operator = hw.get("gpu_operator_compatible")
+    if str(gpu_required).lower() == "true" and gpu_operator is False:
+        cross_flags.append(
+            "GPU required but gpu_operator_compatible is false — potential hardware integration gap"
+        )
+    if cross_flags:
+        for c in cross_flags:
+            report_lines.append(f"- **FLAG:** {c}")
+        adjustments.extend(cross_flags)
+    else:
+        report_lines.append("**PASS:** Cross-section data is consistent.")
+    report_lines.append("")
+
+    # Summary
+    report_lines.extend([
+        "---",
+        "",
+        "## Summary",
+        "",
+        f"**Total adjustments/flags:** {len(adjustments)}",
+        f"**Verdict:** {'PASS — confidence levels are well-calibrated' if len(adjustments) == 0 else 'REVIEW — see flags above'}",
+    ])
+
+    _ensure_artifacts()
+    report_path = f"{ARTIFACTS}/Confidence-Audit-{project}.md"
+    Path(report_path).write_text("\n".join(report_lines) + "\n")
+    typer.echo(f"[{project}] Confidence audit: {report_path}")
+    typer.echo(f"[{project}] Adjustments/flags: {len(adjustments)}")
+
+
+# ── Pre-Score ─────────────────────────────────────────────────────
+
+@app.command()
+def pre_score(project: str = typer.Argument(..., help="Project name")):
+    """Estimate feasibility score from research findings (before cluster tests)."""
+    findings_path = f"{ARTIFACTS}/Research-Findings-{project}.yaml"
+    if not os.path.exists(findings_path):
+        typer.echo(f"Error: {findings_path} not found.", err=True)
+        raise typer.Exit(code=1)
+
+    with open(findings_path) as f:
+        findings = yaml.safe_load(f) or {}
+
+    rhoai_kb = _load_rhoai_kb()
+    estimates = estimate_from_research(findings)
+
+    results_dict = {check_id: est["score"] for check_id, est in estimates.items()}
+    domain_scores = calculate_domain_scores(results_dict)
+    total = sum(d["weighted_score"] for d in domain_scores.values())
+    score = round(total)
+    security_gate = _check_security_gate(domain_scores)
+
+    if score >= 80 and not security_gate:
+        decision = "GO"
+    elif score >= 55:
+        decision = "PIVOT"
+    else:
+        decision = "NO-GO"
+
+    report_lines = [
+        f"# Pre-Score Estimate: {project}",
+        f"**Date:** {date.today()}",
+        f"**Status:** ESTIMATED (from research findings, not cluster tests)",
+        "",
+        "---",
+        "",
+        f"## Overall Score: {score}/100 — **{decision}**",
+        "",
+    ]
+    if security_gate:
+        report_lines.append("**SECURITY GATE TRIGGERED:** A security check scored 0, blocking GO decision.")
+        report_lines.append("")
+
+    for domain_name, domain_data in domain_scores.items():
+        report_lines.extend([
+            f"### {domain_name.upper()} (weight: {domain_data['weight']}, weighted: {domain_data['weighted_score']})",
+            "",
+            "| Check | Score | Level | Reason |",
+            "|-------|-------|-------|--------|",
+        ])
+        for check in domain_data["checks"]:
+            est = estimates.get(check["name"], {})
+            reason = est.get("reason", "N/A")
+            report_lines.append(
+                f"| {check['name']} | {check['score']}/3 | {check['level']} | {reason} |"
+            )
+        report_lines.append("")
+
+    if rhoai_kb:
+        criteria = rhoai_kb.get("scoring_criteria", {})
+        report_lines.extend(["## Scoring Criteria Reference", ""])
+        for check_id, est in estimates.items():
+            crit = criteria.get(check_id, {})
+            level_key = {3: "full_pass", 2: "partial", 1: "minimal", 0: "fail"}.get(est["score"])
+            if level_key and crit.get(level_key):
+                report_lines.append(f"- **{check_id}** ({est['score']}/3): {crit[level_key]}")
+        report_lines.append("")
+
+    report_lines.extend([
+        "---",
+        "",
+        "**Note:** These scores are ESTIMATES derived from research findings.",
+        "Actual scores may differ after cluster testing.",
+    ])
+
+    _ensure_artifacts()
+    report_path = f"{ARTIFACTS}/Pre-Score-{project}.md"
+    Path(report_path).write_text("\n".join(report_lines) + "\n")
+
+    yaml_data = {
+        "project": project,
+        "date": str(date.today()),
+        "status": "ESTIMATED",
+        "score": score,
+        "decision": decision,
+        "security_gate_triggered": security_gate,
+        "estimates": {k: {"score": v["score"], "reason": v["reason"]} for k, v in estimates.items()},
+        "domain_scores": {
+            domain: {
+                "weight": d["weight"],
+                "weighted_score": d["weighted_score"],
+                "level": d["level"],
+                "checks": {c["name"]: c["score"] for c in d["checks"]},
+            }
+            for domain, d in domain_scores.items()
+        },
+    }
+    yaml_path = f"{ARTIFACTS}/Pre-Score-{project}.yaml"
+    with open(yaml_path, "w") as f:
+        yaml.dump(yaml_data, f, default_flow_style=False, sort_keys=False)
+
+    typer.echo(f"[{project}] Pre-score estimate: {score}/100 — {decision}")
+    typer.echo(f"[{project}] Report: {report_path}")
+    typer.echo(f"[{project}] Machine-readable: {yaml_path}")
+
+
+# ── Research Diff ─────────────────────────────────────────────────
+
+_METRIC_KEYS = {"stars", "forks", "watchers", "contributors", "open_issues", "closed_issues",
+                "median_issue_close_days", "total_releases", "total_direct_dependencies",
+                "total_transitive_dependencies", "total_test_files", "total_source_files",
+                "total_test_functions", "test_coverage_percentage"}
+
+_ASSESSMENT_KEYS = {"health_assessment", "release_cadence_assessment", "pr_quality_assessment",
+                    "test_gaps_assessment", "flaky_test_assessment", "style_consistency",
+                    "overall_assessment", "supply_chain_assessment"}
+
+_SECURITY_KEYS = {"rootless_feasible", "fips_compatible", "airgap_ready", "known_cves",
+                  "security_policy_present", "sbom_available", "signed_releases"}
+
+
+def _diff_yaml_recursive(old: dict, new: dict, path: str = "") -> list[dict]:
+    """Recursively diff two YAML dicts, returning a list of change records."""
+    changes = []
+    all_keys = set(list(old.keys()) + list(new.keys()))
+    for key in sorted(all_keys):
+        full_path = f"{path}.{key}" if path else key
+        old_val = old.get(key)
+        new_val = new.get(key)
+
+        if old_val == new_val:
+            continue
+
+        if isinstance(old_val, dict) and isinstance(new_val, dict):
+            changes.extend(_diff_yaml_recursive(old_val, new_val, full_path))
+        elif old_val is None and new_val is not None:
+            changes.append({"path": full_path, "type": "added", "old": None, "new": new_val})
+        elif old_val is not None and new_val is None:
+            changes.append({"path": full_path, "type": "removed", "old": old_val, "new": None})
+        else:
+            change_type = "changed"
+            if key in _METRIC_KEYS:
+                change_type = "metric"
+            elif key in _ASSESSMENT_KEYS:
+                change_type = "assessment"
+            elif key in _SECURITY_KEYS:
+                change_type = "security"
+            elif key == "confidence":
+                change_type = "confidence"
+            elif str(old_val) == "TBD" and str(new_val) != "TBD":
+                change_type = "new_finding"
+            elif str(old_val) != "TBD" and str(new_val) == "TBD":
+                change_type = "regression"
+            changes.append({"path": full_path, "type": change_type, "old": old_val, "new": new_val})
+    return changes
+
+
+@app.command()
+def diff_research(
+    project: str = typer.Argument(..., help="Project name"),
+    baseline: str = typer.Option(..., "--baseline", help="Path to baseline research YAML"),
+):
+    """Compare two research YAML files and highlight changes."""
+    current_path = f"{ARTIFACTS}/Research-Findings-{project}.yaml"
+    if not os.path.exists(current_path):
+        typer.echo(f"Error: {current_path} not found.", err=True)
+        raise typer.Exit(code=1)
+    if not os.path.exists(baseline):
+        typer.echo(f"Error: Baseline file {baseline} not found.", err=True)
+        raise typer.Exit(code=1)
+
+    with open(baseline) as f:
+        old_findings = yaml.safe_load(f) or {}
+    with open(current_path) as f:
+        new_findings = yaml.safe_load(f) or {}
+
+    changes = _diff_yaml_recursive(old_findings, new_findings)
+
+    categories = {
+        "metric": [], "assessment": [], "new_finding": [],
+        "regression": [], "security": [], "confidence": [],
+        "changed": [], "added": [], "removed": [],
+    }
+    for c in changes:
+        categories.get(c["type"], categories["changed"]).append(c)
+
+    report_lines = [
+        f"# Research Delta Report: {project}",
+        f"**Date:** {date.today()}",
+        f"**Baseline:** {baseline}",
+        f"**Current:** {current_path}",
+        "",
+        f"**Total changes:** {len(changes)}",
+        "",
+        "---",
+        "",
+    ]
+
+    def _fmt_val(v):
+        if isinstance(v, (list, dict)):
+            return f"({type(v).__name__}, {len(v)} items)"
+        return str(v)[:80]
+
+    if categories["metric"]:
+        report_lines.extend(["## Metric Changes", ""])
+        report_lines.extend(["| Field | Old | New | Delta |", "|-------|-----|-----|-------|"])
+        for c in categories["metric"]:
+            old_v, new_v = c["old"], c["new"]
+            delta = ""
+            try:
+                o = float(str(old_v).replace(",", "").replace("%", ""))
+                n = float(str(new_v).replace(",", "").replace("%", ""))
+                if o > 0:
+                    pct = ((n - o) / o) * 100
+                    delta = f"{pct:+.1f}%"
+                else:
+                    delta = f"+{n}"
+            except (ValueError, TypeError):
+                delta = "—"
+            report_lines.append(f"| {c['path']} | {_fmt_val(old_v)} | {_fmt_val(new_v)} | {delta} |")
+        report_lines.append("")
+
+    if categories["assessment"]:
+        report_lines.extend(["## Assessment Changes", ""])
+        for c in categories["assessment"]:
+            report_lines.append(f"- **{c['path']}:** {_fmt_val(c['old'])} → {_fmt_val(c['new'])}")
+        report_lines.append("")
+
+    if categories["new_finding"]:
+        report_lines.extend(["## New Findings (TBD → Real Data)", ""])
+        for c in categories["new_finding"]:
+            report_lines.append(f"- **{c['path']}:** {_fmt_val(c['new'])}")
+        report_lines.append("")
+
+    if categories["regression"]:
+        report_lines.extend(["## Regressions (Real Data → TBD)", ""])
+        for c in categories["regression"]:
+            report_lines.append(f"- **{c['path']}:** was {_fmt_val(c['old'])}, now TBD")
+        report_lines.append("")
+
+    if categories["security"]:
+        report_lines.extend(["## Security Changes", ""])
+        for c in categories["security"]:
+            report_lines.append(f"- **{c['path']}:** {_fmt_val(c['old'])} → {_fmt_val(c['new'])}")
+        report_lines.append("")
+
+    if categories["confidence"]:
+        report_lines.extend(["## Confidence Level Changes", ""])
+        for c in categories["confidence"]:
+            report_lines.append(f"- **{c['path']}:** {_fmt_val(c['old'])} → {_fmt_val(c['new'])}")
+        report_lines.append("")
+
+    other = categories["changed"] + categories["added"] + categories["removed"]
+    if other:
+        report_lines.extend(["## Other Changes", ""])
+        for c in other:
+            if c["type"] == "added":
+                report_lines.append(f"- **{c['path']}:** *(added)* {_fmt_val(c['new'])}")
+            elif c["type"] == "removed":
+                report_lines.append(f"- **{c['path']}:** *(removed)* was {_fmt_val(c['old'])}")
+            else:
+                report_lines.append(f"- **{c['path']}:** {_fmt_val(c['old'])} → {_fmt_val(c['new'])}")
+        report_lines.append("")
+
+    report_lines.extend(["---", "", f"*Generated by SPIKE-executor diff-research*"])
+
+    _ensure_artifacts()
+    report_path = f"{ARTIFACTS}/Research-Delta-{project}.md"
+    Path(report_path).write_text("\n".join(report_lines) + "\n")
+    typer.echo(f"[{project}] Research delta report: {report_path}")
+    typer.echo(f"[{project}] Total changes: {len(changes)}")
 
 
 # ── Step 6 ─────────────────────────────────────────────────────────

@@ -1,0 +1,236 @@
+# RHOAI Knowledge Base
+# Structured requirements and reference data for SPIKE investigations.
+# Used by: research prompt (via rhoai_context.md.j2), validation, and pre-scoring.
+
+metadata:
+  version: "3.x"
+  last_updated: "2026-05-10"
+  reference_urls:
+    - https://www.redhat.com/en/products/ai
+    - https://docs.redhat.com/en/documentation/red_hat_ai/3
+    - https://catalog.redhat.com/en/software/containers/rhoai/odh-rhel8-operator/659803c9013347b697337263
+    - https://access.redhat.com/articles/rhoai-supported-configs-3.x
+
+# ─── Platform Architecture ───
+platform:
+  operator:
+    name: "rhoai/odh-rhel8-operator"
+    api_group: "datasciencecluster.opendatahub.io/v1"
+    primary_crs:
+      - DSCInitialization
+      - DataScienceCluster
+    components:
+      - name: kserve
+        sub_fields: [modelsAsService, nim, rawDeploymentServiceConfig]
+      - name: modelregistry
+      - name: dashboard
+      - name: workbenches
+      - name: aipipelines
+      - name: ray
+      - name: kueue
+      - name: trustyai
+      - name: trainer
+      - name: feastoperator
+      - name: mlflowoperator
+      - name: llamastackoperator
+    supported_architectures: [x86_64, aarch64, ppc64le, s390x]
+
+  serving:
+    controller: KServe
+    deployment_modes:
+      - name: RawDeployment
+        ui_label: "Standard"
+        note: "Recommended for RHOAI 3.x"
+        requires: []
+      - name: Serverless
+        ui_label: "Advanced"
+        note: "Deprecated in RHOAI 3.x — migrate to RawDeployment"
+        requires: [OpenShift Serverless, OpenShift Service Mesh]
+    cr_types:
+      - ServingRuntime
+      - InferenceService
+    api_version: "serving.kserve.io/v1alpha1"
+    auto_runtime_selection: true
+
+  deprecated:
+    - name: ModelMesh
+      status: "Removed in RHOAI 3.0"
+      migration: "https://access.redhat.com/articles/7134025"
+    - name: TGIS
+      status: "Removed in RHOAI 3.0 — use vLLM instead"
+    - name: caikit-nlp (Caikit-TGIS)
+      status: "Removed in RHOAI 3.0 — only standalone Caikit remains"
+    - name: Serverless deployment mode
+      status: "Deprecated in RHOAI 3.x — migrate to RawDeployment"
+
+# ─── Security Requirements ───
+security:
+  scc:
+    required: "restricted-v2"
+    constraints:
+      - must_run_as_non_root: true
+      - required_drop_capabilities: ["ALL"]
+      - no_privileged_containers: true
+      - no_host_network: true
+      - no_host_pid: true
+      - read_only_root_filesystem: recommended
+    notes: "All authenticated users get restricted-v2 by default in OCP 4.11+"
+
+  fips:
+    requirement: "Designed for FIPS (RHOAI 2.21+)"
+    base_image: "UBI 9 (RHEL 9 FIPS-validated crypto modules)"
+    go_binaries: "Must use RHEL FIPS-validated OpenSSL via compiler flags"
+    testing:
+      - "Static validation: all images follow FIPS build rules"
+      - "Regression tests for inter-component TLS communication"
+      - "Sanity test: only TLS-compliant endpoints used"
+    prohibited_crypto: [MD5 for security, SHA1 for security, DES, RC4, custom crypto]
+
+  airgap:
+    requirements:
+      - no_runtime_package_installs: true
+      - no_hardcoded_external_urls: true
+      - no_telemetry_phone_home: true
+      - model_preload_capable: true
+    allowed_external_access: "Only via configured registry mirrors and proxy"
+
+  container:
+    base_image: "registry.access.redhat.com/ubi9/ubi-minimal"
+    base_image_alternatives:
+      - "registry.access.redhat.com/ubi9/ubi-micro"
+      - "registry.access.redhat.com/ubi9/python-311"
+    user: "non-root (UID 1001:0 convention)"
+    port_range: ">= 1024 (unprivileged)"
+    label_requirements:
+      - "io.openshift.tags"
+      - "io.k8s.display-name"
+      - "io.k8s.description"
+
+# ─── KServe V2 Protocol ───
+kserve_v2:
+  required_endpoints:
+    - path: "/v2/health/ready"
+      method: GET
+      purpose: "Readiness probe"
+    - path: "/v2/health/live"
+      method: GET
+      purpose: "Liveness probe"
+    - path: "/v2/models/{model_name}"
+      method: GET
+      purpose: "Model metadata"
+    - path: "/v2/models/{model_name}/infer"
+      method: POST
+      purpose: "Inference request"
+  optional_endpoints:
+    - path: "/v2/models/{model_name}/explain"
+      method: POST
+      purpose: "Model explanation"
+    - path: "/metrics"
+      method: GET
+      purpose: "Prometheus metrics"
+  openai_compatible:
+    runtime: "vLLM only"
+    endpoints: ["/v1/chat/completions", "/v1/completions", "/v1/models"]
+  serving_runtime_cr:
+    required_fields:
+      - apiVersion: "serving.kserve.io/v1alpha1"
+      - kind: ServingRuntime
+      - metadata.name
+      - spec.supportedModelFormats
+      - spec.containers[].image
+      - spec.containers[].ports
+    port: 8080
+
+# ─── Reference Implementations ───
+reference_runtimes:
+  vllm:
+    status: "Primary LLM serving runtime in RHOAI 3.x"
+    variants: [NVIDIA GPU, CPU, Intel Gaudi, AMD GPU, Spyre AI (Tech Preview)]
+    base_image: "UBI 9"
+    health_endpoints: ["/health", "/v2/health/ready"]
+    metrics: "/metrics (Prometheus)"
+    api: "OpenAI-compatible (/v1/chat/completions) + KServe V2"
+    gpu_resource: "nvidia.com/gpu"
+  openvino:
+    status: "Active — deep learning model serving"
+    supported_formats: [TensorFlow SavedModel, ONNX, OpenVINO IR, PyTorch, Caffe]
+    base_image: "UBI 9"
+    api: "KServe V2"
+  caikit_standalone:
+    status: "Available — Caikit embeddings format only"
+    note: "caikit-nlp (Caikit-TGIS) is REMOVED in RHOAI 3.0; only standalone Caikit remains"
+    base_image: "UBI 9"
+    api: "KServe V2 (gRPC + REST)"
+
+# ─── Scoring Criteria (maps to 14 checks) ───
+scoring_criteria:
+  ubi_base_image:
+    full_pass: "Builds and runs on ubi9/ubi-minimal with no modifications"
+    partial: "Builds on UBI but requires additional repos or build workarounds"
+    minimal: "Requires significant Dockerfile rewrite but feasible"
+    fail: "Fundamental dependency not available on UBI (e.g., musl libc)"
+  ubi_package_deps:
+    full_pass: "All system packages available in UBI repos"
+    partial: "1-2 packages need RPM building or alternatives"
+    minimal: "Multiple packages missing, complex workarounds needed"
+    fail: "Core dependency cannot be satisfied on UBI"
+  ubi_multi_arch:
+    full_pass: "x86_64 and aarch64 builds verified"
+    partial: "x86_64 works, aarch64 feasible but untested"
+    minimal: "x86_64 only, aarch64 has known blockers"
+    fail: "Architecture-specific code prevents multi-arch"
+  ubi_dockerfile:
+    full_pass: "Complete buildable Dockerfile passes podman build"
+    partial: "Dockerfile builds with minor manual fixes"
+    minimal: "Dockerfile skeleton exists but significant work needed"
+    fail: "No feasible Dockerfile path identified"
+  operator_dsc_cr:
+    full_pass: "Clear DSC component mapping, CR schema defined"
+    partial: "DSC integration path identified, details pending"
+    minimal: "No existing operator, custom DSC component needed"
+    fail: "Architecture incompatible with DSC model"
+  operator_rbac:
+    full_pass: "Namespace-scoped RBAC, no cluster-admin needed"
+    partial: "Some ClusterRole needed but scoped appropriately"
+    minimal: "Broad cluster permissions required"
+    fail: "Requires cluster-admin or host-level access"
+  operator_olm:
+    full_pass: "OLM-compatible, CSV defined, catalog ready"
+    partial: "Can be packaged for OLM with moderate effort"
+    minimal: "OLM packaging possible but complex"
+    fail: "Cannot be packaged for OLM"
+  sec_rootless:
+    full_pass: "Runs as non-root under restricted-v2 SCC"
+    partial: "Runs non-root but needs capability additions"
+    minimal: "Root required for some operations, workaround possible"
+    fail: "Requires root or privileged SCC"
+  sec_cve_scan:
+    full_pass: "No critical/high CVEs in image or dependencies"
+    partial: "Known CVEs with patches available"
+    minimal: "Unpatched medium CVEs present"
+    fail: "Critical unpatched CVE with no workaround"
+  sec_fips_crypto:
+    full_pass: "Uses FIPS-validated crypto providers (OpenSSL/RHEL)"
+    partial: "Can be configured for FIPS with minor changes"
+    minimal: "Custom crypto usage needs significant refactoring"
+    fail: "Hardcoded non-FIPS crypto with no replacement path"
+  sec_airgap:
+    full_pass: "No external URLs at runtime, all deps pre-loadable"
+    partial: "External URLs exist but all overridable via config"
+    minimal: "Some hardcoded URLs, partial override support"
+    fail: "Downloads packages/models at runtime from hardcoded URLs"
+  hw_gpu_alloc:
+    full_pass: "Works with nvidia.com/gpu resource requests via GPU Operator"
+    partial: "GPU works but requires custom device plugin config"
+    minimal: "GPU support exists but untested on NVIDIA GPU Operator"
+    fail: "No GPU support or incompatible device allocation"
+  hw_prometheus:
+    full_pass: "/metrics endpoint with standard Prometheus format"
+    partial: "Metrics available but non-standard format"
+    minimal: "Basic metrics, significant gaps"
+    fail: "No metrics endpoint"
+  hw_s3_storage:
+    full_pass: "Native S3/MinIO model storage with configurable endpoint"
+    partial: "S3 support via plugin or wrapper"
+    minimal: "Local filesystem only, S3 adapter possible"
+    fail: "No object storage support path"

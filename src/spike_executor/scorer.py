@@ -233,3 +233,171 @@ def calculate_final_score(results_dict: dict) -> tuple[int, str]:
         decision = "NO-GO"
 
     return score, decision
+
+
+def estimate_from_research(findings: dict) -> dict[str, dict]:
+    """Estimate per-check scores (0-3) from research findings alone.
+
+    Returns {check_id: {"score": int, "reason": str}} for all 14 checks.
+    """
+    estimates: dict[str, dict] = {}
+
+    ubi = findings.get("ubi_analysis", {})
+    security = findings.get("security_analysis", {})
+    hw = findings.get("hardware_analysis", {})
+    perf = findings.get("performance", {})
+    arch = findings.get("architecture", {})
+    model = findings.get("model_ecosystem", {})
+    operator = findings.get("operator_analysis", {})
+    scan = security.get("code_security_scan", {})
+    api_surface = arch.get("api_surface", {})
+
+    # ── UBI Domain ──
+    complexity = str(ubi.get("dockerfile_complexity", "TBD")).lower()
+    sample_df = ubi.get("sample_dockerfile", "")
+    has_dockerfile = sample_df and "TBD" not in str(sample_df)[:30]
+    if complexity == "simple":
+        estimates["ubi_base_image"] = {"score": 3, "reason": "Dockerfile complexity is Simple"}
+    elif complexity == "moderate":
+        estimates["ubi_base_image"] = {"score": 2, "reason": "Dockerfile complexity is Moderate"}
+    elif complexity in ("complex", "requires-rewrite"):
+        estimates["ubi_base_image"] = {"score": 1, "reason": f"Dockerfile complexity is {complexity}"}
+    else:
+        estimates["ubi_base_image"] = {"score": 0, "reason": "Dockerfile complexity unknown (TBD)"}
+
+    pkg_gaps = ubi.get("package_gaps", [])
+    pkg_mapping = ubi.get("package_mapping", [])
+    unavailable = [p for p in pkg_mapping if isinstance(p, dict) and not p.get("available_in_ubi", True)]
+    if isinstance(pkg_gaps, list) and len(pkg_gaps) == 0 and len(unavailable) == 0:
+        estimates["ubi_package_deps"] = {"score": 3, "reason": "No package gaps identified"}
+    elif len(unavailable) <= 2:
+        estimates["ubi_package_deps"] = {"score": 2, "reason": f"{len(unavailable)} package(s) need alternatives"}
+    elif len(unavailable) <= 5:
+        estimates["ubi_package_deps"] = {"score": 1, "reason": f"{len(unavailable)} packages unavailable in UBI"}
+    else:
+        estimates["ubi_package_deps"] = {"score": 0, "reason": f"{len(unavailable)} packages unavailable"}
+
+    arch_analysis = ubi.get("arch_analysis", {})
+    x86 = arch_analysis.get("x86_64", {})
+    aarch = arch_analysis.get("aarch64", {})
+    if x86.get("feasible") and aarch.get("feasible"):
+        estimates["ubi_multi_arch"] = {"score": 3, "reason": "Both x86_64 and aarch64 feasible"}
+    elif x86.get("feasible") and not aarch.get("feasible", False):
+        estimates["ubi_multi_arch"] = {"score": 2, "reason": "x86_64 feasible, aarch64 not confirmed"}
+    elif x86.get("feasible"):
+        estimates["ubi_multi_arch"] = {"score": 1, "reason": "x86_64 only"}
+    else:
+        estimates["ubi_multi_arch"] = {"score": 0, "reason": "Architecture feasibility unknown"}
+
+    if has_dockerfile and complexity in ("simple", "moderate"):
+        estimates["ubi_dockerfile"] = {"score": 3, "reason": "Sample Dockerfile present and complexity manageable"}
+    elif has_dockerfile:
+        estimates["ubi_dockerfile"] = {"score": 2, "reason": "Sample Dockerfile present but complex"}
+    elif complexity != "tbd":
+        estimates["ubi_dockerfile"] = {"score": 1, "reason": "No sample Dockerfile but path identified"}
+    else:
+        estimates["ubi_dockerfile"] = {"score": 0, "reason": "No Dockerfile and no feasibility assessment"}
+
+    # ── Operator Domain ──
+    dsc = str(operator.get("dsc_mapping_strategy", "TBD")).lower()
+    if dsc != "tbd" and "incompatible" not in dsc:
+        estimates["operator_dsc_cr"] = {"score": 2, "reason": f"DSC mapping strategy identified: {dsc[:60]}"}
+    elif dsc == "tbd":
+        estimates["operator_dsc_cr"] = {"score": 1, "reason": "DSC mapping strategy not yet defined"}
+    else:
+        estimates["operator_dsc_cr"] = {"score": 0, "reason": "DSC mapping incompatible"}
+
+    rbac = str(operator.get("rbac_requirements", "TBD")).lower()
+    if "namespace" in rbac and "cluster" not in rbac:
+        estimates["operator_rbac"] = {"score": 3, "reason": "Namespace-scoped RBAC"}
+    elif rbac != "tbd":
+        estimates["operator_rbac"] = {"score": 2, "reason": f"RBAC requirements: {rbac[:60]}"}
+    else:
+        estimates["operator_rbac"] = {"score": 1, "reason": "RBAC requirements unknown"}
+
+    olm = str(operator.get("olm_packaging", "TBD")).lower()
+    if olm != "tbd" and "cannot" not in olm:
+        estimates["operator_olm"] = {"score": 2, "reason": f"OLM packaging: {olm[:60]}"}
+    elif olm == "tbd":
+        estimates["operator_olm"] = {"score": 1, "reason": "OLM packaging not assessed"}
+    else:
+        estimates["operator_olm"] = {"score": 0, "reason": "Cannot be packaged for OLM"}
+
+    # ── Security Domain ──
+    rootless = security.get("rootless_feasible")
+    if rootless is True:
+        estimates["sec_rootless"] = {"score": 3, "reason": "Rootless execution feasible"}
+    elif rootless is False:
+        estimates["sec_rootless"] = {"score": 0, "reason": "Rootless execution not feasible"}
+    else:
+        estimates["sec_rootless"] = {"score": 1, "reason": "Rootless feasibility unknown"}
+
+    cves = security.get("known_cves", [])
+    vuln_deps = scan.get("dependency_risk", {}).get("known_vulnerable_deps", [])
+    real_cves = [c for c in cves if isinstance(c, dict) and c.get("cve_id", "TBD") != "TBD"] if isinstance(cves, list) else []
+    real_vulns = [v for v in vuln_deps if isinstance(v, dict) and v.get("package", "TBD") != "TBD"] if isinstance(vuln_deps, list) else []
+    critical_cves = [c for c in real_cves if isinstance(c, dict) and str(c.get("severity", "")).lower() == "critical"]
+    if not real_cves and not real_vulns:
+        estimates["sec_cve_scan"] = {"score": 3, "reason": "No known CVEs or vulnerable dependencies"}
+    elif not critical_cves:
+        estimates["sec_cve_scan"] = {"score": 2, "reason": f"{len(real_cves)} CVE(s), {len(real_vulns)} vulnerable dep(s), no critical"}
+    else:
+        estimates["sec_cve_scan"] = {"score": 0, "reason": f"{len(critical_cves)} critical CVE(s) found"}
+
+    fips = security.get("fips_compatible")
+    crypto = scan.get("crypto_assessment", {})
+    deprecated = crypto.get("deprecated_algorithms", [])
+    if fips is True and not deprecated:
+        estimates["sec_fips_crypto"] = {"score": 3, "reason": "FIPS compatible, no deprecated crypto"}
+    elif fips is True:
+        estimates["sec_fips_crypto"] = {"score": 2, "reason": "FIPS compatible but deprecated algorithms found"}
+    elif fips is False and deprecated:
+        estimates["sec_fips_crypto"] = {"score": 0, "reason": "Not FIPS compatible with deprecated crypto"}
+    elif fips is False:
+        estimates["sec_fips_crypto"] = {"score": 1, "reason": "Not FIPS compatible"}
+    else:
+        estimates["sec_fips_crypto"] = {"score": 1, "reason": "FIPS compatibility unknown"}
+
+    airgap = security.get("airgap_ready")
+    hardcoded = scan.get("hardcoded_urls", [])
+    non_overridable = [u for u in hardcoded if isinstance(u, dict) and u.get("url", "TBD") != "TBD" and not u.get("overridable", False)]
+    if airgap is True and not non_overridable:
+        estimates["sec_airgap"] = {"score": 3, "reason": "Air-gap ready, no non-overridable URLs"}
+    elif not non_overridable:
+        estimates["sec_airgap"] = {"score": 2, "reason": "No non-overridable URLs (airgap not explicitly confirmed)"}
+    elif len(non_overridable) <= 3:
+        estimates["sec_airgap"] = {"score": 1, "reason": f"{len(non_overridable)} non-overridable hardcoded URL(s)"}
+    else:
+        estimates["sec_airgap"] = {"score": 0, "reason": f"{len(non_overridable)} non-overridable hardcoded URLs"}
+
+    # ── Hardware Domain ──
+    gpu_compat = hw.get("gpu_operator_compatible")
+    gpu_req = str(perf.get("gpu_required", "")).lower()
+    if gpu_compat is True:
+        estimates["hw_gpu_alloc"] = {"score": 3, "reason": "GPU Operator compatible"}
+    elif gpu_req == "false":
+        estimates["hw_gpu_alloc"] = {"score": 3, "reason": "GPU not required"}
+    elif gpu_compat is False:
+        estimates["hw_gpu_alloc"] = {"score": 0, "reason": "GPU Operator not compatible"}
+    else:
+        estimates["hw_gpu_alloc"] = {"score": 1, "reason": "GPU compatibility unknown"}
+
+    prom = hw.get("prometheus_metrics")
+    metrics_ep = api_surface.get("health_endpoints", {}).get("metrics_endpoint", False) if isinstance(api_surface.get("health_endpoints"), dict) else False
+    if prom is True or metrics_ep:
+        estimates["hw_prometheus"] = {"score": 3, "reason": "Prometheus metrics available"}
+    elif prom is False:
+        estimates["hw_prometheus"] = {"score": 0, "reason": "No Prometheus metrics"}
+    else:
+        estimates["hw_prometheus"] = {"score": 1, "reason": "Metrics status unknown"}
+
+    s3 = hw.get("s3_storage_support")
+    model_s3 = model.get("model_loading", {}).get("supports_s3", False) if isinstance(model.get("model_loading"), dict) else False
+    if s3 is True or model_s3:
+        estimates["hw_s3_storage"] = {"score": 3, "reason": "S3 storage supported"}
+    elif s3 is False:
+        estimates["hw_s3_storage"] = {"score": 0, "reason": "No S3 storage support"}
+    else:
+        estimates["hw_s3_storage"] = {"score": 1, "reason": "S3 support unknown"}
+
+    return estimates

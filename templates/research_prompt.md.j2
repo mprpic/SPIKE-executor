@@ -21,6 +21,8 @@ Your goal is to produce state-of-the-art research that goes beyond what human en
 
 ---
 
+{% include 'rhoai_context.md.j2' %}
+
 ## Section 1: Community Health
 
 ### 1.1 Basic Metrics
@@ -93,6 +95,47 @@ For each major module/package in the source code:
 
 **Sources to check:** `.github/workflows/`, `tests/`, `test_*/`, `*_test.go`, CI badges in README, codecov/coveralls dashboards, `setup.cfg`, `pyproject.toml`, `Makefile` test targets
 
+### 1.6b LLM-Derived Coverage Analysis (ANALYZE THE CODE YOURSELF)
+**Do not just report published coverage numbers.** If the community does not publish coverage data, you MUST derive it yourself by analyzing the repository structure. This is open source — you have full access.
+
+- **Count test files vs source files per module:** Browse the repository directory structure. For each top-level module/package, count the number of source files and corresponding test files. Calculate the test-to-source ratio.
+- **Identify untested modules:** List modules with ZERO corresponding test files. For each, explain why the lack of tests is risky from an RHOAI perspective (e.g., "model loading code has no tests — regression risk for KServe integration").
+- **Read sample tests to assess quality:** Open 3-5 representative test files and analyze:
+  - Mocking strategy: Are tests heavily mocked (unit-only) or do they test real integrations?
+  - Fixture patterns: Shared fixtures vs per-test setup vs factory pattern?
+  - Assertion quality: Strong specific assertions vs weak `assert True` / `assert result is not None`?
+  - Edge case coverage: Do tests cover error paths, boundary conditions, invalid inputs?
+- **Estimate overall coverage:** Based on the test-to-source ratio and test quality analysis, provide your best estimate of actual test coverage (e.g., "~60-70% for core modules, ~20% for CLI/utility code").
+
+Fill in the `derived_coverage` sub-section under `test_infrastructure` with ALL these findings.
+
+### 1.8 Code Quality (LLM-Derived — ANALYZE THE CODE YOURSELF)
+**Analyze the codebase directly** for quality signals. Do not rely on external reports — examine the source code.
+
+- **Language breakdown:** Check repository language statistics (GitHub shows this, or infer from file extensions)
+- **Type safety:** Search for type hints in source files. Check for `mypy`, `pyright`, or `pytype` in CI config or `pyproject.toml`. Is type checking enforced in CI?
+- **Code style:** Look for linter configs (`.flake8`, `ruff.toml`, `.eslintrc`), formatter configs (`pyproject.toml [tool.black]`, `.prettierrc`). Are they enforced in CI?
+- **Error handling:** Read 5-10 key source files. How are errors handled? Custom exceptions? Bare `except:`? Graceful degradation or crash-on-error?
+- **Documentation coverage:** Sample public modules — what percentage have docstrings? Are they informative or boilerplate?
+- **Complexity hotspots:** Identify files with deeply nested logic, unusually long functions (>100 lines), or high cyclomatic complexity
+
+Fill in the `code_quality` sub-section under `community_health`.
+
+**Sources to check:** `pyproject.toml`, `setup.cfg`, `.flake8`, `ruff.toml`, `.mypy.ini`, `tox.ini`, source code files, CI workflow configs
+
+### 1.9 Dependency Health (LLM-Derived — ANALYZE DEPENDENCY FILES)
+**Analyze the project's dependency files** to assess dependency health.
+
+- **Count dependencies:** Parse `requirements.txt`, `pyproject.toml`, `setup.py`, `go.mod`, `package.json`, `Cargo.toml` — count direct and estimate transitive deps
+- **Pinning strategy:** Are versions pinned exactly (`==1.2.3`), ranged (`>=1.2,<2`), or unpinned?
+- **Lock file:** Is there a `poetry.lock`, `Pipfile.lock`, `requirements.txt` with hashes, `go.sum`?
+- **Heavy dependencies:** Identify the largest/most impactful dependencies (PyTorch, TensorFlow, CUDA) and their size impact on container images
+- **Outdated dependencies:** For key dependencies, check if they are significantly behind the latest version
+
+Fill in the `dependency_health` sub-section under `community_health`.
+
+**Sources to check:** `requirements.txt`, `pyproject.toml`, `setup.py`, `setup.cfg`, `poetry.lock`, `Pipfile`, `go.mod`, `package.json`, `Cargo.toml`
+
 ### 1.7 Documentation Quality
 - Assess README quality: Does it cover installation, usage, configuration, and architecture?
 - Check for API documentation (Swagger/OpenAPI specs, generated docs)
@@ -130,6 +173,30 @@ For each major module/package in the source code:
 - Identify extension points: plugin system, webhooks, API extensions
 
 **Sources to check:** Kubernetes manifests (deploy/, k8s/, charts/), Dockerfile, CRD definitions, API source code, Helm chart values.yaml
+
+### 3.2 API & Integration Surface (LLM-Derived — ANALYZE THE CODE YOURSELF)
+**Analyze the code for integration-relevant patterns.** Do not just report what documentation says — read the source.
+
+- **API type and stability:** What kind of public API does the project expose? (REST, gRPC, CLI, Python library). Are there deprecation warnings, `@experimental` markers, or version pinning?
+- **Breaking change history:** Check release notes for breaking changes. How frequently do they occur?
+- **Configuration discovery:** Search source code for:
+  - Environment variable reads (`os.environ`, `os.getenv`)
+  - Config file loading (YAML, JSON, TOML, INI)
+  - CLI argument parsing (argparse, click, typer)
+  - Document which configuration methods exist and whether they are documented
+- **Health endpoints:** Search for health/readiness/liveness/startup probe implementations:
+  - `/healthz`, `/readyz`, `/livez`, `/health`, `/ready` patterns
+  - HTTP handler registrations for health checks
+  - Kubernetes probe-compatible endpoints
+- **Observability:** Check for:
+  - Structured logging (JSON logs vs plain text) — search for `logging`, `structlog`, `loguru`
+  - Tracing support — search for OpenTelemetry, Jaeger, Zipkin imports
+  - Log level configuration — are log levels configurable via env vars or config?
+  - Metrics endpoint — is there a `/metrics` path with Prometheus format?
+
+Fill in the `api_surface` sub-section under `architecture`.
+
+**Sources to check:** Source code entry points, HTTP handler registrations, logging configuration, OpenTelemetry/tracing imports, config loading code, CLI argument definitions
 
 ---
 
@@ -254,6 +321,39 @@ For each major module/package in the source code:
 
 **Sources to check:** NVD, GitHub Security Advisories, Red Hat CVE DB, Dockerfile, source code grep, SECURITY.md, Sigstore/cosign signatures
 
+### 7.6 Code Security Scan (LLM-Derived — SCAN THE SOURCE CODE)
+**Do not just check for published CVEs.** Scan the actual source code for security anti-patterns. This is open source — you have full access.
+
+- **Dangerous deserialization:** Search for:
+  - `pickle.load`, `pickle.loads`, `cloudpickle`, `dill.load` — arbitrary code execution risk
+  - `yaml.load` without `Loader=SafeLoader` or `yaml.safe_load` — code injection via YAML
+  - `marshal.loads`, `shelve` — unsafe deserialization
+  - `torch.load` without `weights_only=True` — pickle-based model loading
+- **Code injection:** Search for:
+  - `eval()`, `exec()`, `compile()` — arbitrary code execution
+  - `__import__()` with user input — dynamic import injection
+  - `subprocess` with `shell=True` — shell injection
+  - `os.system()`, `os.popen()` — command injection
+- **Hardcoded URLs (air-gap risk):** Grep for `http://` and `https://` in source files:
+  - Categorize each URL: model download, API endpoint, package registry, documentation
+  - Check if each URL can be overridden via environment variable or config
+  - This directly impacts RHOAI air-gap/disconnected deployment capability
+- **TLS/crypto issues:**
+  - Search for `verify=False` in HTTP requests — disabled TLS verification
+  - Search for deprecated crypto algorithms (MD5, SHA1 for security purposes, DES)
+  - Check if TLS configuration is hardcoded or configurable
+- **Input validation:** Analyze public API entry points:
+  - Are function parameters validated (type checking, range checking, sanitization)?
+  - Are file paths validated before use (directory traversal risk)?
+  - Are user-supplied model names/URLs validated?
+- **Dependency risk analysis:** Parse dependency files:
+  - Count direct and transitive dependencies
+  - Flag dependencies known to have had critical vulnerabilities
+  - Identify abandoned dependencies (no release in 2+ years)
+  - Assess overall supply chain risk
+
+Fill in the `code_security_scan` sub-section under `security_analysis` with ALL findings. **Be specific** — include exact file paths and line references where patterns are found.
+
 ---
 
 ## Section 8: Hardware & MLOps
@@ -262,7 +362,7 @@ For each major module/package in the source code:
 - **Prometheus Metrics:** Check for `/metrics` endpoint, Prometheus client library usage, custom metrics
 - **S3 Storage:** Check for S3-compatible storage support (AWS S3, MinIO), model loading from object storage
 - Document specific GPU types supported (A100, H100, T4, etc.)
-- Check for model registry integration (MLflow, KServe ModelMesh)
+- Check for model registry integration (MLflow, KServe Model Registry)
 
 **Sources to check:** Metrics endpoint code, Prometheus client imports, S3 client configuration, GPU documentation, MLOps integration guides
 
@@ -287,7 +387,7 @@ This section maps the project's model compatibility for RHOAI serving runtime in
 - Focus on models relevant to RHOAI customers (enterprise LLMs, embedding models, vision models)
 
 ### 9.4 Model Registry Integration
-- Check for integration with model registries: HuggingFace Hub, MLflow Model Registry, KServe ModelMesh, custom registries
+- Check for integration with model registries: HuggingFace Hub, MLflow Model Registry, custom registries
 - For each registry, determine integration type: Native (first-class support), Plugin (via extension), Manual (user must configure), Not supported
 - Check for `huggingface_hub` imports, MLflow client usage, S3 model store patterns
 
@@ -307,9 +407,48 @@ This section maps the project's model compatibility for RHOAI serving runtime in
 - What `modelFormat` name should be used in the KServe ServingRuntime CR?
 - Is this a custom ServingRuntime or does it extend an existing one (OpenVINO, Caikit, vLLM, TGI)?
 - Can it serve multiple models in a single instance (multi-model serving)?
-- Is it compatible with ModelMesh for scalable multi-model serving?
+- Note: ModelMesh is REMOVED in RHOAI 3.0 — do not assess ModelMesh compatibility
 
 **Sources to check:** README.md model support sections, documentation pages, source code model loading functions, `requirements.txt`/`pyproject.toml` for ML framework dependencies, example configs, CI test fixtures with model files, HuggingFace integration code
+
+---
+
+## Section 10: Ecosystem Intelligence
+
+Perform a deep ecosystem analysis beyond basic community health metrics. This section helps identify strategic collaboration opportunities, competitive landscape, and contribution entry points.
+
+### 10.1 Fork Analysis
+- Scan the project's notable forks on GitHub (sort by most recently updated or most stars)
+- For each notable fork (especially those by companies/organizations), document:
+  - Fork owner and organizational affiliation
+  - Purpose of the fork (custom features, production deployment, research)
+  - Activity level and last commit date
+  - Any notable divergences from upstream (added features, patches, integrations)
+- Focus on forks by major companies, cloud providers, or ML infrastructure teams — these signal industry interest and potential collaboration
+
+### 10.2 Upstream Collaboration Signals
+- Search the project's own issue tracker for issues/PRs/discussions related to: Kubernetes, OpenShift, KServe, containers, OCI, serving, deployment
+- Search related project repos for compatibility work:
+  - KServe repo (github.com/kserve/kserve): issues mentioning this project
+  - Kubernetes repo: issues about this project's integration
+  - Other RHOAI runtime repos for precedent
+- For each signal, categorize the opportunity: Collaborate (joint work), Contribute (we can help), Adopt (existing work we can use), Monitor (watch for progress)
+
+### 10.3 Issue Demand Analysis
+- Analyze the project's GitHub issues to understand user demand:
+  - Count feature requests vs bugs (use labels if available, otherwise classify by title/content)
+  - Identify the most-requested features (by thumbs-up reactions or comment count)
+  - Break down bugs by severity (critical/high/medium/low)
+  - Assess overall code quality based on bug patterns (frequent crashes, memory issues, API instability, etc.)
+- Highlight features and bugs relevant to RHOAI integration (containers, serving, GPU, security)
+
+### 10.4 Low-Hanging Fruits / Good First Issues
+- Find issues tagged with: "good first issue", "help wanted", "easy", "beginner", "contributions welcome"
+- Filter for issues relevant to Red Hat's interests: Kubernetes support, container packaging, security fixes, serving infrastructure, OpenShift compatibility
+- For each, estimate effort (Small/Medium/Large) and explain RHOAI relevance
+- These are strategic contribution entry points that build upstream influence
+
+**Sources to check:** GitHub fork list (sorted by stars/activity), GitHub issue search with label filters, KServe issue tracker, project's GitHub Discussions, reaction counts on issues, "good first issue" label
 
 ---
 

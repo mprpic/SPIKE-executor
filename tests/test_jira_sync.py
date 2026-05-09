@@ -303,6 +303,8 @@ class TestCreateJiraEpics:
     def test_api_error(self, mock_post):
         mock_response = MagicMock()
         mock_response.status_code = 400
+        mock_response.ok = False
+        mock_response.text = '{"errors": {"summary": "required"}}'
         mock_response.raise_for_status.side_effect = Exception("Bad Request")
         mock_post.return_value = mock_response
 

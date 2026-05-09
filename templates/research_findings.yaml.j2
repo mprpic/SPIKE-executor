@@ -87,6 +87,27 @@ community_health:
         why_critical_for_rhoai: "TBD"
     test_gaps_assessment: "TBD"  # Comprehensive / Adequate / Gaps / Critical-Gaps
 
+    # --- LLM-Derived Coverage Analysis ---
+    derived_coverage:
+      test_to_source_ratio: "TBD"          # e.g., "42 test files / 78 source files (54%)"
+      total_test_files: 0
+      total_source_files: 0
+      total_test_functions: 0
+      per_module_coverage:
+        - module: "TBD"
+          source_files: 0
+          test_files: 0
+          assessment: "TBD"                 # Well-tested / Partially-tested / Untested
+      untested_modules:
+        - module: "TBD"
+          why_risky: "TBD"
+      test_quality_indicators:
+        mocking_strategy: "TBD"             # Heavy mocks / Integration-focused / Mixed
+        fixture_patterns: "TBD"             # Shared fixtures / Per-test setup / Factory pattern
+        assertion_quality: "TBD"            # Strong assertions / Weak assertions / Snapshot-based
+        edge_case_coverage: "TBD"           # Comprehensive / Partial / Minimal
+      estimated_coverage: "TBD"             # LLM's best estimate: "~60-70% for core, ~20% for CLI"
+
   # --- Documentation Quality ---
   documentation:
     readme_quality: "TBD"  # Comprehensive / Adequate / Minimal
@@ -96,6 +117,59 @@ community_health:
     contributing_url: "TBD"
     architecture_docs: false
     architecture_docs_url: "TBD"
+
+  # --- Code Quality (LLM-Derived) ---
+  code_quality:
+    language_breakdown:
+      - language: "TBD"
+        percentage: 0
+    type_safety:
+      type_hints_usage: "TBD"              # Comprehensive / Partial / Minimal / None
+      type_checker: "TBD"                   # mypy / pyright / none
+      strict_mode: false
+    code_style:
+      linter: "TBD"                         # ruff / flake8 / pylint / eslint / none
+      formatter: "TBD"                      # black / ruff / prettier / none
+      style_consistency: "TBD"              # Consistent / Mostly consistent / Inconsistent
+    error_handling:
+      strategy: "TBD"                       # Exceptions / Result types / Error codes / Mixed
+      graceful_degradation: false
+      error_message_quality: "TBD"          # Descriptive / Generic / Missing
+    documentation_coverage:
+      docstring_coverage: "TBD"             # e.g., "~60% of public functions"
+      inline_comments: "TBD"               # Adequate / Sparse / None
+      api_documentation_generated: false    # Sphinx / MkDocs / None
+    complexity:
+      overall_assessment: "TBD"             # Low / Moderate / High
+      deeply_nested_modules: []
+      notes: "TBD"
+    code_quality_detail:
+      finding: "TBD"
+      evidence: []
+      guidance: "TBD"
+      confidence: "low"
+
+  # --- Dependency Health (LLM-Derived) ---
+  dependency_health:
+    total_direct_dependencies: 0
+    total_transitive_dependencies: 0
+    dependency_tree_depth: 0
+    pinning_strategy: "TBD"                 # Exact pins / Range / Unpinned
+    lock_file_present: false
+    notable_heavy_deps:
+      - package: "TBD"
+        size_impact: "TBD"
+        alternatives: "TBD"
+    outdated_deps:
+      - package: "TBD"
+        current_version: "TBD"
+        latest_version: "TBD"
+        versions_behind: 0
+    dependency_health_detail:
+      finding: "TBD"
+      evidence: []
+      guidance: "TBD"
+      confidence: "low"
 
   health_assessment: "TBD"  # Healthy / At-Risk / Declining
   health_detail:
@@ -134,6 +208,31 @@ architecture:
   multi_tenancy: "TBD"  # Namespace-isolated / Cluster-scoped / Not supported
   extension_points: "TBD"  # Plugin system / Webhook / API extension / None
   notes: "TBD"
+
+  # --- API & Integration Surface (LLM-Derived) ---
+  api_surface:
+    public_api_type: "TBD"                  # REST / gRPC / CLI / Library / None
+    api_stability: "TBD"                    # Stable / Beta / Experimental / Unstable
+    breaking_change_frequency: "TBD"        # Rare / Occasional / Frequent
+    versioning_strategy: "TBD"              # Semantic / CalVer / None
+    configuration_methods:
+      - method: "TBD"                       # Environment variables / Config file / CLI args / API
+        documented: false
+    health_endpoints:
+      readiness_probe: false
+      liveness_probe: false
+      startup_probe: false
+      metrics_endpoint: false
+    observability:
+      structured_logging: false
+      tracing_support: false                # OpenTelemetry / Jaeger / None
+      log_levels_configurable: false
+    api_surface_detail:
+      finding: "TBD"
+      evidence: []
+      guidance: "TBD"
+      confidence: "low"
+
   architecture_detail:
     finding: "TBD"
     evidence: []
@@ -257,6 +356,43 @@ security_analysis:
   signed_releases: false
   vulnerability_disclosure: "TBD"  # Responsible / Ad-hoc / None
   notes: "TBD"
+
+  # --- Code Security Scan (LLM-Derived) ---
+  code_security_scan:
+    dangerous_patterns:
+      - pattern: "TBD"                      # e.g., "pickle.load", "eval()", "yaml.load without SafeLoader"
+        severity: "TBD"                     # critical / high / medium / low
+        locations:
+          - "TBD"
+        rhoai_impact: "TBD"
+        remediation: "TBD"
+    hardcoded_urls:
+      - url: "TBD"
+        file_path: "TBD"
+        purpose: "TBD"                      # Model download / API endpoint / Package registry
+        overridable: false
+    input_validation:
+      assessment: "TBD"                     # Comprehensive / Partial / Minimal / None
+      unvalidated_entry_points:
+        - function: "TBD"
+          file_path: "TBD"
+          risk: "TBD"
+    crypto_assessment:
+      tls_verification: "TBD"              # Always verified / Sometimes skipped / Disabled
+      deprecated_algorithms: []
+      notes: "TBD"
+    dependency_risk:
+      total_direct_deps: 0
+      total_transitive_deps: 0
+      known_vulnerable_deps:
+        - package: "TBD"
+          vulnerability: "TBD"
+          severity: "TBD"
+      abandoned_deps:
+        - package: "TBD"
+          last_update: "TBD"
+      supply_chain_assessment: "TBD"        # Low risk / Moderate / High
+
   rootless_detail:
     finding: "TBD"
     evidence: []
@@ -346,10 +482,68 @@ model_ecosystem:
     kserve_model_format: "TBD"  # The modelFormat name for KServe ServingRuntime
     serving_runtime_type: "TBD"  # Custom / Existing (OpenVINO, Caikit, vLLM, etc.)
     multi_model_serving: false  # Can serve multiple models in one instance
-    model_mesh_compatible: false
     notes: "TBD"
 
   model_ecosystem_detail:
+    finding: "TBD"
+    evidence: []
+    guidance: "TBD"
+    confidence: "low"
+
+# ══════════════════════════════════════════════════════════════════════
+# SECTION 10: ECOSYSTEM INTELLIGENCE
+# ══════════════════════════════════════════════════════════════════════
+
+ecosystem_intelligence:
+  # --- 10.1 Fork Analysis ---
+  fork_analysis:
+    - fork_owner: "TBD"
+      org_affiliation: "TBD"  # Company or organization behind the fork
+      fork_url: "TBD"
+      fork_purpose: "TBD"  # Custom features / Production deployment / Research / Abandoned
+      activity_level: "TBD"  # Active / Moderate / Low / Inactive
+      notable_divergences: "TBD"
+      last_commit_date: "TBD"
+
+  # --- 10.2 Upstream Collaboration Signals ---
+  upstream_collaboration:
+    - url: "TBD"
+      title: "TBD"
+      type: "TBD"  # Issue / PR / Discussion
+      status: "TBD"  # Open / Closed / Merged
+      repo: "TBD"  # Which repo (project itself, KServe, Kubernetes, etc.)
+      relevance_to_rhoai: "TBD"
+      opportunity_type: "TBD"  # Collaborate / Contribute / Adopt / Monitor
+
+  # --- 10.3 Issue Demand Analysis ---
+  issue_demand_analysis:
+    total_open_issues: 0
+    total_closed_issues: 0
+    feature_requests_count: 0
+    bugs_count: 0
+    feature_vs_bug_ratio: "TBD"
+    top_requested_features:
+      - title: "TBD"
+        issue_url: "TBD"
+        thumbs_up: 0
+        relevance_to_rhoai: "TBD"
+    bug_severity_breakdown:
+      critical: 0
+      high: 0
+      medium: 0
+      low: 0
+    code_quality_assessment: "TBD"  # Excellent / Good / Fair / Poor
+    code_quality_detail: "TBD"
+
+  # --- 10.4 Low-Hanging Fruits ---
+  low_hanging_fruits:
+    - issue_url: "TBD"
+      title: "TBD"
+      labels: []
+      relevance_to_rhoai: "TBD"
+      estimated_effort: "TBD"  # Small / Medium / Large
+
+  ecosystem_intelligence_detail:
     finding: "TBD"
     evidence: []
     guidance: "TBD"

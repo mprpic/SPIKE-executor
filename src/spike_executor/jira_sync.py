@@ -125,6 +125,37 @@ def _api_call_with_retry(
     return response
 
 
+def resolve_user_field(
+    jira_url: str,
+    username: str,
+    token: str,
+) -> dict:
+    """Resolve the authenticated user to a Jira user field dict.
+
+    Jira Cloud requires ``{"accountId": "..."}`` while Jira Server uses
+    ``{"name": "..."}``.  Calls ``/rest/api/3/myself`` to discover the
+    correct format.  Returns an empty dict on failure so callers can
+    gracefully omit reporter/assignee.
+    """
+    if not jira_url or not username or not token:
+        return {}
+    try:
+        endpoint = f"{jira_url.rstrip('/')}/rest/api/3/myself"
+        resp = _api_call_with_retry(
+            "get", endpoint, auth=(username, token),
+            headers={"Content-Type": "application/json"},
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if "accountId" in data:
+                return {"accountId": data["accountId"]}
+            if "name" in data:
+                return {"name": data["name"]}
+    except Exception:
+        logger.warning("Failed to resolve Jira user, skipping reporter/assignee")
+    return {}
+
+
 def add_labels(
     issue_key: str,
     labels: list[str],
@@ -274,6 +305,7 @@ def build_jira_payloads(
     project_key: str,
     priority: str = "Normal",
     username: str = "",
+    user_field: dict | None = None,
 ) -> list[dict]:
     """Build Jira REST API JSON payloads from parsed epic/task data.
 
@@ -283,15 +315,18 @@ def build_jira_payloads(
     Each payload has a ``_meta`` key (stripped before POST) indicating
     its type and parent epic index for hierarchy linking.
 
-    When *username* is provided, it is set as both reporter and assignee
-    on every issue using the Jira Server ``name`` field format.
+    When *user_field* is provided (e.g. ``{"accountId": "..."}`` for
+    Jira Cloud or ``{"name": "..."}`` for Jira Server), it is set as
+    both reporter and assignee on every issue.  Falls back to
+    ``{"name": username}`` when only *username* is given (legacy).
     """
     auto_labels = [SPIKE_LABELS["auto_created"], SPIKE_LABELS["spike"]]
+    resolved = user_field or ({"name": username} if username else {})
     user_fields: dict = {}
-    if username:
+    if resolved:
         user_fields = {
-            "reporter": {"name": username},
-            "assignee": {"name": username},
+            "reporter": resolved,
+            "assignee": resolved,
         }
 
     payloads: list[dict] = []
@@ -374,7 +409,14 @@ def create_jira_epics(
             auth=(username, token),
             headers={"Content-Type": "application/json"},
         )
-        response.raise_for_status()
+        if not response.ok:
+            logger.error(
+                "Jira API error %d for %s: %s",
+                response.status_code,
+                post_payload.get("fields", {}).get("summary", "?"),
+                response.text[:500],
+            )
+            response.raise_for_status()
         result = response.json()
         results.append(result)
 

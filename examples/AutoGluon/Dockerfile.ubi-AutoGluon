@@ -1,0 +1,19 @@
+FROM registry.redhat.io/ubi9/python-312:latest
+USER root
+RUN dnf install -y --nodocs \
+    gcc gcc-c++ make cmake \
+    openssh-clients \
+    mesa-libGL \
+    glib2 \
+    libgomp \
+    unzip \
+    git \
+    && dnf clean all
+RUN useradd -m -s /bin/bash -u 1001 autogluon
+USER 1001
+WORKDIR /home/autogluon
+RUN pip install --no-cache-dir \
+    autogluon==1.5.0 \
+    --extra-index-url https://download.pytorch.org/whl/cpu
+EXPOSE 8080
+CMD ["python", "-c", "import autogluon; print(f'AutoGluon {autogluon.__version__} ready')"]

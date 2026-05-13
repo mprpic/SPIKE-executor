@@ -279,6 +279,29 @@ templates/            # 15 Jinja2 templates for all artifact types
 tests/                # 8 test files (218 tests)
 ```
 
+## MCP Servers
+
+SPIKE Executor ships with MCP (Model Context Protocol) server configurations in `.mcp.json` that enhance Claude Code's capabilities during SPIKE investigations:
+
+| Server | Package | Purpose | Required Env Vars |
+|--------|---------|---------|-------------------|
+| **Atlassian** | `@anthropic/atlassian-mcp-server` | Search and read Jira tickets directly | `JIRA_SERVER`, `JIRA_USER`, `JIRA_TOKEN` |
+| **GitHub** | `@modelcontextprotocol/server-github` | Access repos, issues, PRs for research | `GITHUB_TOKEN` |
+| **Fetch** | `@anthropic/mcp-server-fetch` | Structured web content fetching | *(none)* |
+| **Kubernetes** | `kubernetes-mcp-server` | Query pods, deployments, namespaces on OpenShift | `KUBECONFIG` (or active `oc login`) |
+
+MCP servers start automatically when Claude Code detects `.mcp.json`. The Atlassian server reuses the same Jira credentials as the CLI. The Kubernetes server uses your active kubeconfig (from `oc login`) for cluster access during Steps 6-7.
+
+## Hooks
+
+Three hook scripts in `hooks/` run automatically during Claude Code sessions (configured in `.claude/settings.json`):
+
+| Hook | Trigger | Purpose |
+|------|---------|---------|
+| `backup-artifact.sh` | **PreToolUse** (Write) | Backs up existing artifacts to `artifacts/.backups/` before overwrite |
+| `validate-artifact.sh` | **PostToolUse** (Write) | Validates YAML syntax and Markdown table consistency |
+| `auto-validate-research.sh` | **PostToolUse** (Write) | Auto-runs `spike-executor validate-research` when Research-Findings YAML is written |
+
 ## Contributing
 
 1. Fork the repository

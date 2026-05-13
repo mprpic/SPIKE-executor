@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" agent="SPIKE-executor" version="24.0" type="device">
+  <diagram id="wf-diagram" name="9-Step Workflow">
+    <mxGraphModel dx="900" dy="2400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="2400" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <!-- Title -->
+        <mxCell id="title" value="&lt;b&gt;SPIKE Investigation &amp;mdash; 9-Step Workflow&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;fontSize=18;" vertex="1" parent="1">
+          <mxGeometry x="220" y="10" width="420" height="40" as="geometry"/>
+        </mxCell>
+
+        <!-- Phase 1: Discovery -->
+        <mxCell id="p1" value="Phase 1 &amp;mdash; Discovery" style="shape=swimlane;startSize=30;html=1;fillColor=#f0f4ff;strokeColor=#4da6ff;rounded=1;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="200" y="60" width="460" height="500" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="s1" value="1. Intake" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p1">
+          <mxGeometry x="140" y="50" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="s2" value="2. Generate Plan" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p1">
+          <mxGeometry x="140" y="120" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="bp1" value="Approve&lt;br&gt;Plan?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f9f;strokeColor=#333333;fontSize=11;" vertex="1" parent="p1">
+          <mxGeometry x="155" y="185" width="130" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="s3" value="3. Preview Jira" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p1">
+          <mxGeometry x="140" y="280" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="bp2" value="Create&lt;br&gt;Jiras?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f9f;strokeColor=#333333;fontSize=11;" vertex="1" parent="p1">
+          <mxGeometry x="155" y="345" width="130" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="s4" value="4. Sync Jira" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p1">
+          <mxGeometry x="140" y="440" width="160" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p1" source="s1" target="s2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2b1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p1" source="s2" target="bp1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="eb13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p1" source="bp1" target="s3"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3b2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p1" source="s3" target="bp2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="eb24" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p1" source="bp2" target="s4"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Phase 2: Investigation -->
+        <mxCell id="p2" value="Phase 2 &amp;mdash; Investigation" style="shape=swimlane;startSize=30;html=1;fillColor=#fff3e6;strokeColor=#e6a000;rounded=1;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="200" y="590" width="460" height="1100" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="s5a" value="5a. Research Scaffold" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="50" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="s5e" value="&lt;b&gt;5a. AI Enrichment&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e8e8e8;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="120" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="s5v" value="5a-val. Validate Research" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="190" width="180" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="s5x" value="5a-ext. Extract UBI Dockerfile" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="130" y="260" width="200" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="s5b" value="5b. Update Jira Tickets" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="330" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="bp3" value="Approve&lt;br&gt;Research?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f9f;strokeColor=#333333;fontSize=11;" vertex="1" parent="p2">
+          <mxGeometry x="155" y="395" width="130" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="s6a" value="6a. Generate Test Plan" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="490" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="bp4" value="Approve&lt;br&gt;Test Plan?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f9f;strokeColor=#333333;fontSize=11;" vertex="1" parent="p2">
+          <mxGeometry x="155" y="555" width="130" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="s6b" value="6b. Generate Test Suite" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="650" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="bp5" value="Start&lt;br&gt;Execution?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f9f;strokeColor=#333333;fontSize=11;" vertex="1" parent="p2">
+          <mxGeometry x="155" y="715" width="130" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="s7a" value="7a. Run Tests" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="810" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="s7b" value="7b. Calculate Score" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p2">
+          <mxGeometry x="140" y="880" width="160" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e5ae" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s5a" target="s5e"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5ev" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s5e" target="s5v"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5vx" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s5v" target="s5x"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5xb" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s5x" target="s5b"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5bb3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s5b" target="bp3"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="eb36a" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="bp3" target="s6a"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6ab4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s6a" target="bp4"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="eb46b" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="bp4" target="s6b"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6bb5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s6b" target="bp5"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="eb57a" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="bp5" target="s7a"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7a7b" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p2" source="s7a" target="s7b"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Phase 3: Decision -->
+        <mxCell id="p3" value="Phase 3 &amp;mdash; Decision" style="shape=swimlane;startSize=30;html=1;fillColor=#e8ffe8;strokeColor=#4a4;rounded=1;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="200" y="1720" width="460" height="440" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="d1" value="&lt;b&gt;GO / PIVOT / NO-GO&lt;/b&gt;" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ff9;strokeColor=#333333;fontSize=12;" vertex="1" parent="p3">
+          <mxGeometry x="140" y="50" width="160" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="s8a" value="8a. Generate RFE" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p3">
+          <mxGeometry x="80" y="170" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="stop" value="&lt;b&gt;Investigate Failures&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f66;strokeColor=#333333;fontColor=#ffffff;fontSize=12;" vertex="1" parent="p3">
+          <mxGeometry x="280" y="170" width="150" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="bp6" value="Approve&lt;br&gt;RFE?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f9f;strokeColor=#333333;fontSize=11;" vertex="1" parent="p3">
+          <mxGeometry x="95" y="240" width="130" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="s8b" value="8b. Approve RFE" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=12;" vertex="1" parent="p3">
+          <mxGeometry x="80" y="340" width="160" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="s9" value="&lt;b&gt;9. Complete&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#6f6;strokeColor=#333333;fontSize=12;" vertex="1" parent="p3">
+          <mxGeometry x="80" y="400" width="160" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="ed1_8a" value="GO or PIVOT" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;fontSize=10;" edge="1" parent="p3" source="d1" target="s8a"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ed1_stop" value="NO-GO" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;fontSize=10;" edge="1" parent="p3" source="d1" target="stop"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8ab6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p3" source="s8a" target="bp6"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="eb68b" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p3" source="bp6" target="s8b"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8b9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="p3" source="s8b" target="s9"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Cross-phase edges -->
+        <mxCell id="ep1p2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#333333;" edge="1" parent="1" source="s4" target="s5a"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ep2p3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#333333;" edge="1" parent="1" source="s7b" target="d1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Skip edges -->
+        <mxCell id="skip_jira" value="--skip-jira" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;dashed=1;strokeColor=#999999;fontSize=10;" edge="1" parent="1" source="bp2" target="s5a"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="skip_tests" value="--skip-tests" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;dashed=1;strokeColor=#999999;fontSize=10;" edge="1" parent="1" source="s6b" target="s8a"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

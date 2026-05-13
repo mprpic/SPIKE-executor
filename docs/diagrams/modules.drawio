@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" agent="SPIKE-executor" version="24.0" type="device">
+  <diagram id="mod-diagram" name="Module &amp; Class Diagram">
+    <mxGraphModel dx="1800" dy="1400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1800" pageHeight="1400" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <!-- Title -->
+        <mxCell id="title" value="&lt;b&gt;SPIKE Executor &amp;mdash; Module &amp;amp; Class Diagram&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;fontSize=18;" vertex="1" parent="1">
+          <mxGeometry x="540" y="10" width="480" height="40" as="geometry"/>
+        </mxCell>
+
+        <!-- cli.py -->
+        <mxCell id="cli" value="&lt;b&gt;cli.py&lt;/b&gt;" style="shape=swimlane;startSize=25;html=1;fillColor=#4da6ff;strokeColor=#333333;fontColor=#ffffff;rounded=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="40" y="70" width="300" height="360" as="geometry"/>
+        </mxCell>
+        <mxCell id="cli_app" value="app = typer.Typer()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#6bb8ff;strokeColor=#333333;fontColor=#ffffff;fontSize=11;" vertex="1" parent="cli">
+          <mxGeometry x="15" y="35" width="270" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="cli_cmds" value="&lt;b&gt;Commands (16)&lt;/b&gt;&lt;br&gt;&lt;font size='1'&gt;generate_plan() &amp;middot; preview_jira() &amp;middot; sync_jira()&lt;br&gt;research() &amp;middot; validate_research()&lt;br&gt;extract_ubi_dockerfile() &amp;middot; update_jira_tickets()&lt;br&gt;generate_test_plan_cmd() &amp;middot; generate_test_suite()&lt;br&gt;run_tests() &amp;middot; calculate_score()&lt;br&gt;generate_rfe() &amp;middot; approve_rfe()&lt;br&gt;complete() &amp;middot; status() &amp;middot; resume()&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4da6ff;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="cli">
+          <mxGeometry x="15" y="75" width="270" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="cli_int" value="&lt;b&gt;Internal Functions&lt;/b&gt;&lt;br&gt;&lt;font size='1'&gt;_discover_jira_credentials()&lt;br&gt;_build_section_comment()&lt;br&gt;_SECTION_FORMATTERS: dict&lt;br&gt;STORY_SECTION_MAP: dict&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4da6ff;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="cli">
+          <mxGeometry x="15" y="225" width="270" height="90" as="geometry"/>
+        </mxCell>
+
+        <!-- plan_generator.py -->
+        <mxCell id="pg" value="&lt;b&gt;plan_generator.py&lt;/b&gt;" style="shape=swimlane;startSize=25;html=1;fillColor=#f5f5f5;strokeColor=#333333;rounded=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="420" y="70" width="240" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="pg_fn" value="&lt;b&gt;Functions&lt;/b&gt;&lt;br&gt;render_template(name, **ctx)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="pg">
+          <mxGeometry x="10" y="35" width="220" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="pg_j2" value="Jinja2 Environment&lt;br&gt;StrictUndefined" style="shape=cylinder3;whiteSpace=wrap;html=1;fillColor=#fff3e6;strokeColor=#e6a000;fontSize=10;" vertex="1" parent="pg">
+          <mxGeometry x="60" y="90" width="120" height="50" as="geometry"/>
+        </mxCell>
+
+        <!-- test_generator.py -->
+        <mxCell id="tg" value="&lt;b&gt;test_generator.py&lt;/b&gt;" style="shape=swimlane;startSize=25;html=1;fillColor=#f5f5f5;strokeColor=#333333;rounded=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="720" y="70" width="260" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="tg_data" value="&lt;b&gt;Data&lt;/b&gt;&lt;br&gt;SUITE_CHECKS: dict (4 suites, 14 checks)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="tg">
+          <mxGeometry x="10" y="35" width="240" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="tg_fn" value="&lt;b&gt;Functions&lt;/b&gt;&lt;br&gt;parse_plan_phase2(plan_md)&lt;br&gt;generate_test_script(project)&lt;br&gt;generate_test_plan(project)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="tg">
+          <mxGeometry x="10" y="90" width="240" height="55" as="geometry"/>
+        </mxCell>
+
+        <!-- test_executor.py -->
+        <mxCell id="te" value="&lt;b&gt;test_executor.py&lt;/b&gt;" style="shape=swimlane;startSize=25;html=1;fillColor=#f5f5f5;strokeColor=#333333;rounded=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="70" width="260" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="te_fn" value="&lt;b&gt;Functions&lt;/b&gt;&lt;br&gt;run_generated_tests(suite_path)&lt;br&gt;run_cluster_tests(project)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="te">
+          <mxGeometry x="10" y="35" width="240" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="te_ju" value="JUnit XML Parser" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#fff3e6;strokeColor=#e6a000;fontSize=10;" vertex="1" parent="te">
+          <mxGeometry x="50" y="95" width="140" height="40" as="geometry"/>
+        </mxCell>
+
+        <!-- scorer.py -->
+        <mxCell id="sc" value="&lt;b&gt;scorer.py&lt;/b&gt;" style="shape=swimlane;startSize=25;html=1;fillColor=#f5f5f5;strokeColor=#333333;rounded=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="420" y="280" width="300" height="240" as="geometry"/>
+        </mxCell>
+        <mxCell id="sc_rub" value="&lt;b&gt;RUBRIC&lt;/b&gt;&lt;br&gt;ubi_feasibility (w=25): 4 checks&lt;br&gt;operator_integration (w=20): 3 checks&lt;br&gt;security_hardening (w=30): 4 checks&lt;br&gt;hardware_mlops (w=25): 3 checks" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="sc">
+          <mxGeometry x="10" y="35" width="280" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="sc_fn" value="&lt;b&gt;Functions&lt;/b&gt;&lt;br&gt;calculate_final_score(results)&lt;br&gt;calculate_domain_scores(results)&lt;br&gt;estimate_from_research(yaml)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="sc">
+          <mxGeometry x="10" y="125" width="280" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="sc_gate" value="Security Gate&lt;br&gt;any sec=0 &amp;rarr; cap PIVOT" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ff9;strokeColor=#333333;fontSize=10;" vertex="1" parent="sc">
+          <mxGeometry x="90" y="190" width="140" height="40" as="geometry"/>
+        </mxCell>
+
+        <!-- jira_sync.py -->
+        <mxCell id="js" value="&lt;b&gt;jira_sync.py&lt;/b&gt;" style="shape=swimlane;startSize=25;html=1;fillColor=#f5f5f5;strokeColor=#333333;rounded=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="780" y="280" width="280" height="240" as="geometry"/>
+        </mxCell>
+        <mxCell id="js_fn" value="&lt;b&gt;Functions&lt;/b&gt;&lt;br&gt;create_jira_epics(payloads)&lt;br&gt;add_comment(key, body)&lt;br&gt;transition_issue(key, status)&lt;br&gt;markdown_to_adf(md)&lt;br&gt;build_jira_payloads(plan)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="js">
+          <mxGeometry x="10" y="35" width="260" height="85" as="geometry"/>
+        </mxCell>
+        <mxCell id="js_retry" value="Retry Logic&lt;br&gt;4^n sec, 3 retries&lt;br&gt;429/502/503/504" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#ffe6e6;strokeColor=#b85450;fontSize=10;" vertex="1" parent="js">
+          <mxGeometry x="50" y="130" width="160" height="50" as="geometry"/>
+        </mxCell>
+
+        <!-- state.py -->
+        <mxCell id="st" value="&lt;b&gt;state.py&lt;/b&gt;" style="shape=swimlane;startSize=25;html=1;fillColor=#f5f5f5;strokeColor=#333333;rounded=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="280" width="250" height="200" as="geometry"/>
+        </mxCell>
+        <mxCell id="st_fn" value="&lt;b&gt;Functions&lt;/b&gt;&lt;br&gt;load_state(project)&lt;br&gt;save_state(state)&lt;br&gt;mark_step_complete(project, step)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="st">
+          <mxGeometry x="10" y="35" width="230" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="st_json" value=".spike-state-*.json" style="shape=note;whiteSpace=wrap;html=1;fillColor=#e8ffe8;strokeColor=#333333;fontSize=10;" vertex="1" parent="st">
+          <mxGeometry x="50" y="110" width="130" height="40" as="geometry"/>
+        </mxCell>
+
+        <!-- Import edges: cli -> all modules -->
+        <mxCell id="e_cli_pg" value="imports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#4da6ff;fontSize=9;" edge="1" parent="1" source="cli" target="pg"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_cli_tg" value="imports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#4da6ff;fontSize=9;" edge="1" parent="1" source="cli" target="tg"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_cli_te" value="imports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#4da6ff;fontSize=9;" edge="1" parent="1" source="cli" target="te"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_cli_sc" value="imports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#4da6ff;fontSize=9;" edge="1" parent="1" source="cli" target="sc"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_cli_js" value="imports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#4da6ff;fontSize=9;" edge="1" parent="1" source="cli" target="js"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_cli_st" value="imports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#4da6ff;fontSize=9;" edge="1" parent="1" source="cli" target="st"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- tg -> pg -->
+        <mxCell id="e_tg_pg" value="imports render_template()" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;dashed=1;strokeColor=#e6a000;fontSize=9;" edge="1" parent="1" source="tg" target="pg"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- External services -->
+        <mxCell id="ext_jira" value="Jira REST API v3" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4da6ff;dashed=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1420" y="310" width="160" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="ext_oc" value="OpenShift (oc CLI)" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#ee0000;dashed=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1420" y="100" width="160" height="70" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e_js_ext" value="HTTP" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#999999;fontSize=9;" edge="1" parent="1" source="js" target="ext_jira"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_te_ext" value="subprocess" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#999999;fontSize=9;" edge="1" parent="1" source="te" target="ext_oc"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

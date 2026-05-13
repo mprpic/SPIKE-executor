@@ -4,7 +4,17 @@
 
 SPIKE Executor is a Python CLI tool built on [Typer](https://typer.tiangolo.com/) that orchestrates 9-step SPIKE investigations. It uses Jinja2 for template-based artifact generation, communicates with Jira via REST API v3, generates executable pytest suites for OpenShift cluster validation, and applies rubric-based scoring to produce GO/PIVOT/NO-GO feasibility decisions.
 
+### System Architecture
+
+![System Architecture](docs/diagrams/architecture.png)
+
+*D2 source: [docs/diagrams/architecture.d2](docs/diagrams/architecture.d2)*
+
 ### Workflow Flowchart
+
+![9-Step Workflow](docs/diagrams/workflow.png)
+
+*D2 source: [docs/diagrams/workflow.d2](docs/diagrams/workflow.d2)*
 
 ```mermaid
 flowchart TD
@@ -62,18 +72,9 @@ Diamond shapes are human-in-the-loop approval gates. The workflow pauses at each
 
 ### Module Dependency Graph
 
-```mermaid
-graph LR
-    CLI["cli.py"] --> PG["plan_generator.py"]
-    CLI --> TG["test_generator.py"]
-    CLI --> TE["test_executor.py"]
-    CLI --> SC["scorer.py"]
-    CLI --> JS["jira_sync.py"]
-    CLI --> ST["state.py"]
-    TG --> PG
+![Module & Class Diagram](docs/diagrams/modules.png)
 
-    style CLI fill:#4da6ff,stroke:#333,color:#fff
-```
+*D2 source: [docs/diagrams/modules.d2](docs/diagrams/modules.d2)*
 
 `cli.py` is the orchestration hub — it imports from all 6 other modules. The only inter-module dependency outside the CLI is `test_generator.py` importing `render_template()` from `plan_generator.py`. All other modules are independent of each other.
 
@@ -277,3 +278,84 @@ Workflow progress is persisted in `.spike-state-<project>.json` inside the `arti
 ```
 
 `mark_step_complete()` appends the step ID to `completed_steps` and advances `current_step` to the next in sequence. The `resume` command maps step IDs to CLI command names so the user knows which command to run next.
+
+---
+
+## Hooks
+
+Three shell scripts in `hooks/` run automatically during Claude Code sessions, configured in `.claude/settings.json`:
+
+```mermaid
+flowchart LR
+    subgraph PreToolUse["PreToolUse (Write)"]
+        BK["backup-artifact.sh<br/>Copy to .backups/"]
+    end
+
+    subgraph PostToolUse["PostToolUse (Write)"]
+        VA["validate-artifact.sh<br/>YAML syntax / MD tables"]
+        AV["auto-validate-research.sh<br/>Run validate-research"]
+    end
+
+    W["Write Tool<br/>(artifacts/*)"] --> BK
+    BK --> WRITE["File Written"]
+    WRITE --> VA
+    WRITE --> AV
+
+    style PreToolUse fill:#fff3e6,stroke:#333
+    style PostToolUse fill:#e6f3ff,stroke:#333
+```
+
+| Hook | Event | Scope | Action |
+|------|-------|-------|--------|
+| `backup-artifact.sh` | PreToolUse (Write) | `artifacts/**` | Copies existing file to `artifacts/.backups/<name>.<timestamp>` |
+| `validate-artifact.sh` | PostToolUse (Write) | `artifacts/**/*.yaml`, `*.md` | YAML: `yaml.safe_load()` validation. MD: pipe-count consistency in tables |
+| `auto-validate-research.sh` | PostToolUse (Write) | `Research-Findings-*.yaml` | Auto-runs `spike-executor validate-research <project>` |
+
+Hooks only trigger on files inside `artifacts/`. Writes to other directories pass through unchanged.
+
+---
+
+## MCP Server Integration
+
+Three MCP servers configured in `.mcp.json` augment the SPIKE workflow:
+
+```mermaid
+flowchart TD
+    CC["Claude Code"] --> AT["Atlassian MCP<br/>(Jira search/read)"]
+    CC --> GH["GitHub MCP<br/>(repos, issues, PRs)"]
+    CC --> FE["Fetch MCP<br/>(web content)"]
+    CC --> K8S["Kubernetes MCP<br/>(pods, deployments, ns)"]
+
+    AT -.->|"read"| JIRA["Jira REST API"]
+    CLI["cli.py<br/>jira_sync.py"] -->|"create/comment/transition"| JIRA
+
+    GH -.->|"read"| GHAPI["GitHub API"]
+    FE -.->|"fetch"| WEB["Web URLs"]
+    K8S -.->|"query"| OC["OpenShift / K8s API"]
+
+    subgraph Step5a["Step 5a: AI Research"]
+        GH
+        FE
+    end
+
+    subgraph Step4_5b["Steps 4, 5b: Jira Sync"]
+        AT
+        CLI
+    end
+
+    subgraph Step6_7["Steps 6-7: Test & Score"]
+        K8S
+    end
+
+    style AT fill:#4da6ff,stroke:#333,color:#fff
+    style GH fill:#4da6ff,stroke:#333,color:#fff
+    style FE fill:#4da6ff,stroke:#333,color:#fff
+    style K8S fill:#4da6ff,stroke:#333,color:#fff
+```
+
+| Server | Package | Used In | Replaces/Augments |
+|--------|---------|---------|-------------------|
+| Atlassian | `@anthropic/atlassian-mcp-server` | Steps 3-5b | Augments `jira_sync.py` — MCP reads, Python writes |
+| GitHub | `@modelcontextprotocol/server-github` | Step 5a | Augments web search with direct repo/issue/PR access |
+| Fetch | `@anthropic/mcp-server-fetch` | Step 5a-validate | Augments URL validation with structured content fetching |
+| Kubernetes | `kubernetes-mcp-server` | Steps 6-7 | Augments `oc` CLI with direct K8s API queries for pods, deployments, namespaces |

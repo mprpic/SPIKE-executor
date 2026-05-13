@@ -1,0 +1,196 @@
+direction: down
+
+title: {
+  label: SPIKE Investigation — 9-Step Workflow
+  near: top-center
+  shape: text
+  style.font-size: 24
+  style.bold: true
+}
+
+discovery: Phase 1 — Discovery {
+  style.fill: "#f0f4ff"
+  style.stroke: "#4da6ff"
+  style.border-radius: 8
+
+  s1: 1. Intake {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s2: 2. Generate Plan {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  bp1: Approve Plan? {
+    shape: diamond
+    style.fill: "#f9f"
+    style.stroke: "#333"
+  }
+
+  s3: 3. Preview Jira {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  bp2: Create Jiras? {
+    shape: diamond
+    style.fill: "#f9f"
+    style.stroke: "#333"
+  }
+
+  s4: 4. Sync Jira {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s1 -> s2
+  s2 -> bp1
+  bp1 -> s3
+  s3 -> bp2
+  bp2 -> s4
+}
+
+investigation: Phase 2 — Investigation {
+  style.fill: "#fff3e6"
+  style.stroke: "#e6a000"
+  style.border-radius: 8
+
+  s5a: 5a. Research Scaffold {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s5enrich: 5a. AI Enrichment {
+    shape: rectangle
+    style.fill: "#e8e8e8"
+    style.bold: true
+  }
+
+  s5val: 5a-val. Validate Research {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s5ext: 5a-ext. Extract UBI Dockerfile {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s5b: 5b. Update Jira Tickets {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  bp3: Approve Research? {
+    shape: diamond
+    style.fill: "#f9f"
+    style.stroke: "#333"
+  }
+
+  s6a: 6a. Generate Test Plan {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  bp4: Approve Test Plan? {
+    shape: diamond
+    style.fill: "#f9f"
+    style.stroke: "#333"
+  }
+
+  s6b: 6b. Generate Test Suite {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  bp5: Start Execution? {
+    shape: diamond
+    style.fill: "#f9f"
+    style.stroke: "#333"
+  }
+
+  s7a: 7a. Run Tests {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s7b: 7b. Calculate Score {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s5a -> s5enrich
+  s5enrich -> s5val
+  s5val -> s5ext
+  s5ext -> s5b
+  s5b -> bp3
+  bp3 -> s6a
+  s6a -> bp4
+  bp4 -> s6b
+  s6b -> bp5
+  bp5 -> s7a
+  s7a -> s7b
+}
+
+decision: Phase 3 — Decision {
+  style.fill: "#e8ffe8"
+  style.stroke: "#4a4"
+  style.border-radius: 8
+
+  d1: GO / PIVOT / NO-GO {
+    shape: diamond
+    style.fill: "#ff9"
+    style.stroke: "#333"
+    style.bold: true
+  }
+
+  s8a: 8a. Generate RFE {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  bp6: Approve RFE? {
+    shape: diamond
+    style.fill: "#f9f"
+    style.stroke: "#333"
+  }
+
+  s8b: 8b. Approve RFE {
+    shape: rectangle
+    style.fill: "#fff"
+  }
+
+  s9: 9. Complete {
+    shape: rectangle
+    style.fill: "#6f6"
+    style.bold: true
+  }
+
+  stop: Investigate Failures {
+    shape: rectangle
+    style.fill: "#f66"
+    style.font-color: "#fff"
+    style.bold: true
+  }
+
+  d1 -> s8a: GO or PIVOT
+  d1 -> stop: NO-GO
+  s8a -> bp6
+  bp6 -> s8b
+  s8b -> s9
+}
+
+discovery.s4 -> investigation.s5a
+investigation.s7b -> decision.d1
+
+discovery.bp2 -> investigation.s5a: --skip-jira {
+  style.stroke-dash: 5
+  style.stroke: "#999"
+}
+
+investigation.s6b -> decision.s8a: --skip-tests {
+  style.stroke-dash: 5
+  style.stroke: "#999"
+}

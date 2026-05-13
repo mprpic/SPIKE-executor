@@ -1,0 +1,243 @@
+direction: right
+
+title: {
+  label: SPIKE Executor — Module & Class Diagram
+  near: top-center
+  shape: text
+  style.font-size: 24
+  style.bold: true
+}
+
+cli: cli.py {
+  style.fill: "#4da6ff"
+  style.font-color: "#fff"
+  style.bold: true
+
+  app: "app = typer.Typer()" {
+    style.fill: "#6bb8ff"
+    style.font-color: "#fff"
+  }
+
+  commands: |md
+    **Commands (16)**
+    generate_plan()
+    preview_jira()
+    sync_jira()
+    research()
+    validate_research()
+    extract_ubi_dockerfile()
+    update_jira_tickets()
+    generate_test_plan_cmd()
+    generate_test_suite()
+    run_tests()
+    calculate_score()
+    generate_rfe()
+    approve_rfe()
+    complete()
+    status()
+    resume()
+  | {
+    shape: class
+    style.fill: "#fff"
+    style.font-color: "#333"
+  }
+
+  internals: |md
+    **Internal Functions**
+    _discover_jira_credentials()
+    _build_section_comment()
+    _SECTION_FORMATTERS: dict
+    STORY_SECTION_MAP: dict
+  | {
+    shape: class
+    style.fill: "#fff"
+    style.font-color: "#333"
+  }
+}
+
+plan_gen: plan_generator.py {
+  style.fill: "#f5f5f5"
+  style.stroke: "#333"
+
+  functions: |md
+    **Functions**
+    render_template(name, **ctx)
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+
+  jinja: Jinja2 Environment\nStrictUndefined {
+    shape: cylinder
+    style.fill: "#fff3e6"
+  }
+
+  functions -> jinja: uses
+}
+
+test_gen: test_generator.py {
+  style.fill: "#f5f5f5"
+  style.stroke: "#333"
+
+  data: |md
+    **Data**
+    SUITE_CHECKS: dict
+    (4 suites, 14 checks)
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+
+  functions: |md
+    **Functions**
+    parse_plan_phase2(plan_md)
+    generate_test_script(project)
+    generate_test_plan(project)
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+}
+
+test_exec: test_executor.py {
+  style.fill: "#f5f5f5"
+  style.stroke: "#333"
+
+  functions: |md
+    **Functions**
+    run_generated_tests(suite_path)
+    run_cluster_tests(project)
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+
+  junit: JUnit XML Parser {
+    shape: hexagon
+    style.fill: "#fff3e6"
+  }
+
+  functions -> junit: parses
+}
+
+scorer: scorer.py {
+  style.fill: "#f5f5f5"
+  style.stroke: "#333"
+
+  rubric: |md
+    **RUBRIC**
+    ubi_feasibility (w=25): 4 checks
+    operator_integration (w=20): 3 checks
+    security_hardening (w=30): 4 checks
+    hardware_mlops (w=25): 3 checks
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+
+  functions: |md
+    **Functions**
+    calculate_final_score(results)
+    calculate_domain_scores(results)
+    estimate_from_research(yaml)
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+
+  gate: Security Gate\nany sec=0 → cap PIVOT {
+    shape: diamond
+    style.fill: "#ff9"
+  }
+
+  functions -> gate: enforces
+}
+
+jira_sync: jira_sync.py {
+  style.fill: "#f5f5f5"
+  style.stroke: "#333"
+
+  functions: |md
+    **Functions**
+    create_jira_epics(payloads)
+    add_comment(key, body)
+    transition_issue(key, status)
+    markdown_to_adf(md)
+    build_jira_payloads(plan)
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+
+  retry: Retry Logic\n4^n sec, 3 retries\n429/502/503/504 {
+    shape: hexagon
+    style.fill: "#ffe6e6"
+  }
+
+  functions -> retry: uses
+}
+
+state: state.py {
+  style.fill: "#f5f5f5"
+  style.stroke: "#333"
+
+  functions: |md
+    **Functions**
+    load_state(project)
+    save_state(state)
+    mark_step_complete(project, step)
+  | {
+    shape: class
+    style.fill: "#fff"
+  }
+
+  json: .spike-state-*.json {
+    shape: document
+    style.fill: "#e8ffe8"
+  }
+
+  functions -> json: reads/writes
+}
+
+# Dependencies
+cli -> plan_gen: imports {
+  style.stroke: "#4da6ff"
+}
+cli -> test_gen: imports {
+  style.stroke: "#4da6ff"
+}
+cli -> test_exec: imports {
+  style.stroke: "#4da6ff"
+}
+cli -> scorer: imports {
+  style.stroke: "#4da6ff"
+}
+cli -> jira_sync: imports {
+  style.stroke: "#4da6ff"
+}
+cli -> state: imports {
+  style.stroke: "#4da6ff"
+}
+test_gen -> plan_gen: imports render_template() {
+  style.stroke: "#e6a000"
+  style.stroke-dash: 3
+}
+
+# External
+jira_api: Jira REST API v3 {
+  shape: cloud
+  style.stroke-dash: 5
+  style.fill: "#fff"
+}
+openshift: OpenShift (oc CLI) {
+  shape: cloud
+  style.stroke-dash: 5
+  style.fill: "#fff"
+}
+
+jira_sync -> jira_api: HTTP {
+  style.stroke: "#999"
+}
+test_exec -> openshift: subprocess {
+  style.stroke: "#999"
+}

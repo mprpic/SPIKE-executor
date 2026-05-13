@@ -1,0 +1,30 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hooks/backup-artifact.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hooks/validate-artifact.sh"
+          },
+          {
+            "type": "command",
+            "command": "hooks/auto-validate-research.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

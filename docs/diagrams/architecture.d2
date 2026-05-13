@@ -1,0 +1,152 @@
+direction: right
+
+title: {
+  label: SPIKE Executor — System Architecture
+  near: top-center
+  shape: text
+  style.font-size: 24
+  style.bold: true
+}
+
+claude-code: Claude Code Session {
+  style.fill: "#f0f4ff"
+  style.stroke: "#333"
+  style.border-radius: 12
+
+  skill: SKILL.md {
+    shape: document
+    style.fill: "#e8e8e8"
+  }
+
+  cli: Typer CLI\n(cli.py — 16 commands) {
+    shape: rectangle
+    style.fill: "#4da6ff"
+    style.font-color: "#fff"
+    style.bold: true
+  }
+
+  skill -> cli: invokes
+
+  modules: Python Modules {
+    style.fill: "#f5f5f5"
+    style.stroke: "#999"
+
+    plan_gen: plan_generator.py\nrender_template() {
+      style.fill: "#fff"
+    }
+    test_gen: test_generator.py\nparse_plan · generate_suite {
+      style.fill: "#fff"
+    }
+    test_exec: test_executor.py\nrun_tests · parse_junit {
+      style.fill: "#fff"
+    }
+    scorer: scorer.py\ncalculate_score · security_gate {
+      style.fill: "#fff"
+    }
+    jira_sync: jira_sync.py\ncreate · comment · transition {
+      style.fill: "#fff"
+    }
+    state: state.py\nload · save · mark_complete {
+      style.fill: "#fff"
+    }
+  }
+
+  cli -> modules.plan_gen
+  cli -> modules.test_gen
+  cli -> modules.test_exec
+  cli -> modules.scorer
+  cli -> modules.jira_sync
+  cli -> modules.state
+  modules.test_gen -> modules.plan_gen: imports
+
+  templates: Jinja2 Templates (15) {
+    shape: cylinder
+    style.fill: "#fff3e6"
+  }
+
+  modules.plan_gen -> templates: renders
+
+  hooks: Hooks {
+    style.fill: "#fff3e6"
+    style.stroke: "#e6a000"
+
+    backup: backup-artifact.sh\nPreToolUse → backup {
+      style.fill: "#fff"
+    }
+    validate: validate-artifact.sh\nPostToolUse → validate {
+      style.fill: "#fff"
+    }
+    auto_val: auto-validate-research.sh\nPostToolUse → validate-research {
+      style.fill: "#fff"
+    }
+  }
+
+  mcp: MCP Servers {
+    style.fill: "#e6f3ff"
+    style.stroke: "#4da6ff"
+
+    atlassian: Atlassian MCP\nJira search/read {
+      style.fill: "#fff"
+    }
+    github: GitHub MCP\nrepo/issue/PR access {
+      style.fill: "#fff"
+    }
+    fetch: Fetch MCP\nweb content {
+      style.fill: "#fff"
+    }
+    kubernetes: Kubernetes MCP\npods/deployments/ns {
+      style.fill: "#fff"
+    }
+  }
+}
+
+artifacts: artifacts/ {
+  shape: cylinder
+  style.fill: "#e8ffe8"
+  style.stroke: "#333"
+  label: "artifacts/\n17 artifact types\nYAML · MD · PY"
+}
+
+jira: Jira REST API v3 {
+  shape: cloud
+  style.fill: "#fff"
+  style.stroke: "#4da6ff"
+  style.stroke-dash: 5
+}
+
+openshift: OpenShift Cluster {
+  shape: cloud
+  style.fill: "#fff"
+  style.stroke: "#e00"
+  style.stroke-dash: 5
+}
+
+github-api: GitHub API {
+  shape: cloud
+  style.fill: "#fff"
+  style.stroke: "#333"
+  style.stroke-dash: 5
+}
+
+claude-code.modules.jira_sync -> jira: create/comment/transition {
+  style.stroke: "#4da6ff"
+}
+claude-code.mcp.atlassian -> jira: read/search {
+  style.stroke: "#4da6ff"
+  style.stroke-dash: 3
+}
+claude-code.modules.test_exec -> openshift: oc CLI {
+  style.stroke: "#e00"
+}
+claude-code.mcp.kubernetes -> openshift: K8s API {
+  style.stroke: "#e00"
+  style.stroke-dash: 3
+}
+claude-code.mcp.github -> github-api: repos/issues/PRs {
+  style.stroke: "#333"
+  style.stroke-dash: 3
+}
+
+claude-code.cli -> artifacts: writes
+claude-code.hooks.backup -> artifacts: backs up
+claude-code.hooks.validate -> artifacts: validates
